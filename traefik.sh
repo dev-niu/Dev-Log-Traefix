@@ -5,6 +5,7 @@
 #   ./traefik.sh              # fzf 選單（右側預覽目前狀態）
 #   ./traefik.sh start        # 啟動前檢查 → docker compose up -d → 等 healthy
 #   ./traefik.sh stop | restart | update | status | logs | errors | dashboard | shell | check
+#   ./traefik.sh cve [--scan] [版本]  # 有沒有官方安全公告；--scan 再用 Trivy 掃映像檔；給版本 = 升級前先查
 #   ./traefik.sh sites        # 網域 / 憑證管理 → 交給 traefik-site.sh
 #
 # start 前會自動檢查（有問題會停下來告訴你）：
@@ -129,12 +130,88 @@ cmd_restart() {
 }
 
 cmd_update() {
-  echo "${B}拉取映像${N}（compose 指定的版本：$(sed -n 's/^ *image: *//p' docker-compose.yml)）"
-  compose pull
+  # 重建映像：重新拉官方 traefik:<版本>（同版本也可能有重建）＋ apk upgrade 吃最新的 Alpine 修補
+  echo "${B}重建映像${N} traefik:$TRAEFIK_VERSION + apk upgrade"
+  compose build --pull --no-cache
   if running; then
     confirm "套用新映像？（重建容器，中斷數秒）" || return 0
     compose up -d
     wait_healthy
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# cve：① GitHub 上 Traefik 官方安全公告，比對 .env 的版本；② 選用：Trivy 掃映像檔
+# ---------------------------------------------------------------------------
+TRAEFIK_VERSION="${TRAEFIK_VERSION:-v3.8.0}"
+TRIVY_IMAGE="${TRIVY_IMAGE:-aquasec/trivy:0.76.2}"   # 固定版本；0.69.4~0.69.6 是 2026-03 被植入惡意程式的版本
+CVE_DAYS="${CVE_DAYS:-365}"
+
+# jq：把 v3.8.0-rc.3 轉成可比較的陣列；正式版 > 同號的 rc > ea
+JQ_VER='def key: ltrimstr("v") | capture("^(?<a>[0-9]+)\\.(?<b>[0-9]+)\\.(?<c>[0-9]+)(-(?<k>[a-z]+)\\.?(?<n>[0-9]*))?")
+          | [(.a|tonumber),(.b|tonumber),(.c|tonumber),
+             (if .k == null then 2 elif .k == "rc" then 1 else 0 end), ((.n // "0") | if . == "" then 0 else tonumber end)];
+        def inrange($v): split(",") | map(gsub("^\\s+|\\s+$";"")) | map(select(. != ""))
+          | length > 0 and all(capture("^(?<op>[<>=]+)\\s*(?<ver>\\S+)$") as $m
+              | ($v|key) as $x | ($m.ver|key) as $r
+              | if $m.op == ">=" then $x >= $r elif $m.op == "<=" then $x <= $r
+                elif $m.op == "<" then $x < $r elif $m.op == ">" then $x > $r else $x == $r end);'
+
+cmd_cve() {   # cve [--scan] [版本]：不給版本 = .env 的 TRAEFIK_VERSION；給版本 = 升級前先查候選版
+  local mode="" ver=$TRAEFIK_VERSION a tmp page n hit since latest
+  for a in "$@"; do case $a in --scan) mode=--scan ;; v[0-9]*|[0-9]*) ver=v${a#v} ;; *) die "cve 參數：[--scan] [版本，例 v3.8.1]" ;; esac; done
+  local TRAEFIK_VERSION=$ver
+  command -v jq >/dev/null || die "需要 jq"
+  tmp=$(mktemp -d); trap 'rm -rf "$tmp"' RETURN
+  since=$(date -u -d "-$CVE_DAYS days" +%F 2>/dev/null || date -u -v-"$CVE_DAYS"d +%F)
+
+  echo "${B}① Traefik 官方安全公告${N}（目前版本 $TRAEFIK_VERSION；GitHub traefik/traefik）"
+  : > "$tmp/all.json"
+  for page in 1 2 3 4 5; do
+    curl -fsS -m 15 -H 'Accept: application/vnd.github+json' \
+      "https://api.github.com/repos/traefik/traefik/security-advisories?per_page=100&page=$page" > "$tmp/p.json" \
+      || { bad "無法連到 GitHub API（網路或速率限制）"; return 1; }
+    n=$(jq length "$tmp/p.json"); [ "$n" -gt 0 ] || break
+    jq -c '.[]' "$tmp/p.json" >> "$tmp/all.json"
+    [ "$n" -lt 100 ] && break
+  done
+  ok "取得 $(wc -l < "$tmp/all.json" | tr -d ' ') 則公告，其中近 $CVE_DAYS 天：$(jq -s --arg s "$since" '[.[]|select(.published_at >= $s)]|length' "$tmp/all.json") 則"
+
+  hit=$(jq -rs --arg v "$TRAEFIK_VERSION" "$JQ_VER"'
+    .[] | . as $a
+    | [.vulnerabilities[]? | select(.package.name | test("traefik/traefik"))
+       | select((.vulnerable_version_range // "") | inrange($v))] as $m
+    | select($m | length > 0)
+    | "\($a.severity | ascii_upcase)\t\($a.cve_id // $a.ghsa_id)\t\($a.published_at[0:10])\t修正：\($m | map(.patched_versions // "無") | unique | join(","))\t\($a.summary)"' "$tmp/all.json")
+  if [ -z "$hit" ]; then
+    ok "沒有任何公告影響 $TRAEFIK_VERSION"
+  else
+    bad "$TRAEFIK_VERSION 受以下公告影響："
+    echo "$hit" | sort | sed 's/^/      /'
+    echo "      → 把 .env 的 TRAEFIK_VERSION 改成上面「修正」的版本，再 ./traefik.sh update"
+  fi
+  latest=$(curl -fsS -m 10 https://api.github.com/repos/traefik/traefik/releases/latest | jq -r .tag_name 2>/dev/null || true)
+  [ -n "$latest" ] && { [ "$latest" = "$TRAEFIK_VERSION" ] && ok "已是最新正式版 $latest" || warn "最新正式版 $latest（目前 $TRAEFIK_VERSION）：升級前先改 .env 再跑一次 cve"; }
+
+  echo
+  echo "${B}② 映像檔掃描${N}（Trivy：Alpine 套件 + traefik 執行檔的 Go 相依）"
+  if [ "$mode" != --scan ]; then
+    echo "  略過；要掃請執行 ./traefik.sh cve --scan（第一次會下載 Trivy 與漏洞資料庫，約 1 分鐘）"
+    return 0
+  fi
+  local img="dev-log-traefik:$TRAEFIK_VERSION"
+  docker image inspect "$img" >/dev/null 2>&1 || { warn "還沒有 $img，先建置"; compose build --pull; }
+  # 匯出成 tar 唯讀交給 Trivy，不掛 docker.sock：掃描器本身被入侵也碰不到 Docker
+  docker save "$img" -o "$tmp/img.tar"
+  docker run --rm -v "$tmp/img.tar:/in/img.tar:ro" -v dev-log-trivy-cache:/root/.cache "$TRIVY_IMAGE" \
+    image --quiet --scanners vuln --format json --input /in/img.tar > "$tmp/scan.json" 2>/dev/null \
+    || { bad "Trivy 執行失敗"; return 1; }
+  jq -r '.Results[] | "  \(if ((.Vulnerabilities // []) | length) == 0 then "✔" else "✘" end) \(.Target | sub("^/in/img.tar ";"作業系統 ")): \((.Vulnerabilities // []) | length) 個"' "$tmp/scan.json"
+  jq -r '[.Results[].Vulnerabilities[]?] | group_by(.PkgName)[]
+         | "      \(.[0].PkgName) \(.[0].InstalledVersion) → \([.[].FixedVersion // "未修"] | unique | join(",")) ｜ "
+           + ([.[].Severity] | group_by(.) | map("\(.[0])×\(length)") | join(" "))' "$tmp/scan.json"
+  if jq -e '[.Results[].Vulnerabilities[]? | select(.FixedVersion != null and .FixedVersion != "")] | length > 0' "$tmp/scan.json" >/dev/null; then
+    echo "      → 有已修正的套件：./traefik.sh update 重建映像即可吃到修補"
   fi
 }
 
@@ -191,7 +268,8 @@ menu() {
         "errors     最近 24 小時的錯誤 / 警告" \
         "dashboard  開啟 Dashboard" \
         "restart    重啟容器" \
-        "update     拉新映像並套用" \
+        "update     重建映像（官方版 + Alpine 安全更新）並套用" \
+        "cve        安全公告：目前版本受不受影響（--scan 另掃映像檔）" \
         "check      只做啟動前檢查" \
         "shell      進容器 sh" \
         "stop       停止" \
@@ -210,6 +288,7 @@ menu() {
       dashboard) ( cmd_dashboard ) || true ;;
       restart)   ( cmd_restart ) || true ;;
       update)    ( cmd_update ) || true ;;
+      cve)       ( cmd_cve --scan ) || true ;;
       check)     ( cmd_check ) || true ;;
       shell)     docker exec -it "$CONTAINER" sh || true ;;
       stop)      ( cmd_stop ) || true ;;
@@ -226,7 +305,8 @@ preview() {   # fzf 預覽窗：依目前反白的項目顯示對應資訊
     sites)          ./traefik-site.sh list 2>&1 ;;
     logs|access)    docker logs --tail 30 "$CONTAINER" 2>&1 || echo "（容器不存在）" ;;
     errors)         cmd_logs errors 2>&1 | tail -30; true ;;
-    update)         docker image ls traefik --format '{{.Repository}}:{{.Tag}}  {{.CreatedSince}}  {{.Size}}' ;;
+    update)         docker image ls dev-log-traefik --format '{{.Repository}}:{{.Tag}}  建於 {{.CreatedSince}}  {{.Size}}' ;;
+    cve)            echo "目前版本 $TRAEFIK_VERSION（.env）"; echo "Enter 執行：查官方安全公告 + Trivy 掃映像檔" ;;
     *)              true ;;
   esac
 }
@@ -238,6 +318,7 @@ case ${1:-menu} in
   stop|down)       shift; cmd_stop "$@" ;;
   restart)         shift; cmd_restart "$@" ;;
   update)          cmd_update ;;
+  cve)             shift; cmd_cve "$@" ;;
   status|ps)       cmd_status ;;
   check)           cmd_check ;;
   logs)            cmd_logs all ;;

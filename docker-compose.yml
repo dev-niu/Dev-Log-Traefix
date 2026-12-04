@@ -31,7 +31,14 @@
 
 services:
   traefik:
-    image: traefik:v3.8
+    # 官方 traefik 映像檔 + apk upgrade（見 Dockerfile）。版本固定在 .env 的 TRAEFIK_VERSION，
+    # 升級前先跑 ./traefik.sh cve 看新版本的安全公告。
+    build:
+      context: .
+      args:
+        TRAEFIK_VERSION: ${TRAEFIK_VERSION:-v3.8.0}
+    image: dev-log-traefik:${TRAEFIK_VERSION:-v3.8.0}
+    pull_policy: build
     container_name: dev-log-traefik      # traefik-site.sh 的 CONTAINER 要跟這裡一致
     restart: always
     # 靜態設定全部用 CLI 參數，才能吃 .env 的變數（Traefik 靜態設定只能三選一：檔案 / CLI / 環境變數）

@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>dev-log-traefik 使用說明書</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=Inter:wght@400;600&family=Noto+Serif+TC:wght@600&family=Noto+Sans+TC:wght@400;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+/* 與 spec/dev-mon-nginx-proxy.html 同一套版型：白底、墨黑、紅色 = 本文件負責的元件、石板藍 = 憑證流程 */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10191e);--ink:light-dark(#121212,#e8edf0);--mute:light-dark(#4a5560,#9fb0ba);--red:light-dark(#e3120b,#ff5a4f);--slate:light-dark(#2e6f8e,#6fb3d2);--pale:light-dark(#e3ecf0,#18262e);--rule:light-dark(#d4dde2,#2a3a44);--code:light-dark(#f4f7f9,#0b1216)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 Inter,"Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:"Source Serif 4","Noto Serif TC",Georgia,serif;font-weight:600;letter-spacing:-.01em;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.1;margin:.3em 0 .35em}
+h2{font-size:clamp(24px,3vw,30px);line-height:1.2;margin:0 0 .5em;padding-top:18px;border-top:2px solid var(--ink)}
+h3{font-size:19px;margin:1.6em 0 .4em}
+p{max-width:72ch;margin:.5em 0}
+a{color:var(--slate)}
+.tab{display:inline-block;background:var(--red);color:#fff;font-weight:600;font-size:14px;padding:4px 12px}
+.lede{font-size:18px;max-width:70ch}
+.status{margin-top:14px;padding:12px 16px;background:var(--pale);border-left:4px solid var(--red);font-size:15px;max-width:80ch}
+.status.info{border-left-color:var(--slate)}
+nav.scroll{display:flex;gap:6px 18px;flex-wrap:wrap;padding:12px calc(max((100vw - 1240px)/2,0px) + max(5vw,16px));border-block:1px solid var(--rule);font-size:15px}
+nav.scroll a{flex:none;text-decoration:none;color:var(--ink);padding:6px 0}
+nav.scroll a:hover,nav.scroll a:focus-visible{color:var(--red)}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;background:var(--bg);z-index:5}}
+.route{display:grid;grid-template-columns:110px repeat(6,minmax(0,1fr));gap:14px 0;margin-top:22px;padding:22px 0;border-block:1px solid var(--rule)}
+.lane{display:contents}
+.lname{font-weight:600;font-size:15px;align-self:center;padding-right:10px}
+.lane.a .lname{color:var(--slate)}.lane.b .lname{color:var(--red)}
+.st{position:relative;margin-right:22px;padding:10px 12px;background:var(--pale);border-top:4px solid currentColor;min-height:84px}
+.lane.a .st{color:var(--slate)}.lane.b .st{color:var(--red)}
+.st b{display:block;color:var(--ink);font-size:15px;line-height:1.3}
+.st span{display:block;color:var(--mute);font-size:13px;line-height:1.4;margin-top:4px;overflow-wrap:anywhere}
+.st:not(:last-child)::after{content:"";position:absolute;right:-18px;top:50%;width:14px;height:2px;background:currentColor}
+.st:not(:last-child)::before{content:"";position:absolute;right:-19px;top:calc(50% - 4px);border:5px solid transparent;border-left-color:currentColor;border-right:0}
+.st.key{background:var(--red);border-top-color:var(--ink)}
+.st.key b,.st.key span{color:#fff}
+.lane.a .st.key{background:var(--slate)}
+.cap{grid-column:1/-1;font-size:14px;color:var(--mute);margin:4px 0 0}
+@media(max-width:760px){.route{grid-template-columns:1fr 1fr;gap:10px}.lane{display:flex;flex-direction:column;gap:18px}.lname{padding:0;align-self:flex-start}.st{margin:0;min-height:0}.st:not(:last-child)::after{right:auto;left:22px;top:auto;bottom:-16px;width:2px;height:14px}.st:not(:last-child)::before{right:auto;left:18px;top:auto;bottom:-19px;border:5px solid transparent;border-top-color:currentColor;border-bottom:0}}
+@media(max-width:420px){.route{grid-template-columns:1fr}}
+.tw{overflow-x:auto;margin:12px 0 4px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--rule)}
+th{font-weight:600;border-bottom:2px solid var(--ink);white-space:nowrap}
+td code,p code,li code,summary code{font:13.5px/1.4 "JetBrains Mono",ui-monospace,monospace;background:var(--code);padding:1px 4px;overflow-wrap:anywhere}
+.ok{color:var(--slate);font-weight:600;white-space:nowrap}.bad{color:var(--red);font-weight:600;white-space:nowrap}
+.tbd{color:var(--mute);font-style:italic;white-space:nowrap}
+kbd{font:600 13px Inter,sans-serif;border:1px solid var(--rule);border-bottom-width:2px;padding:1px 6px;background:var(--code)}
+.code{position:relative;margin:10px 0 18px}
+.code .h{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px;color:var(--mute);padding:6px 0}
+pre{margin:0;overflow-x:auto;background:var(--code);border:1px solid var(--rule);padding:14px 16px;font:13.5px/1.55 "JetBrains Mono",ui-monospace,monospace;tab-size:4}
+button.cp{font:600 13px Inter,sans-serif;min-height:36px;padding:6px 14px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer}
+button.cp:hover{border-color:var(--ink)}
+button.cp:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 32px}
+@media(max-width:900px){.two{grid-template-columns:1fr}}
+details{margin:14px 0;border-top:1px solid var(--rule);padding-top:10px}
+summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+ol.steps{padding-left:1.3em;max-width:80ch}ol.steps li{margin:.4em 0}
+ul{max-width:80ch}
+footer{font-size:14px;color:var(--mute);border-top:1px solid var(--rule)}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6.5em}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--mute);font-weight:600}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:no-preference){.st{transition:transform .2s}.st:hover{transform:translateY(-2px)}}
+</style>
+</head>
+<body>
+
+<header class="band wrap">
+  <span class="tab">使用說明書 · /opt/dev-log-traefix</span>
+  <h1>dev-log-traefik：一個 443、五個網域，三支腳本管完</h1>
+  <p class="lede">這是 <code>dev-mon-nginx-proxy</code> 的 Traefik 版。五個網域 DNS 都指向 <code>203.145.203.92</code>，主機的 443 由 <code>dev-log-traefik</code> 容器獨佔，依網域分流到 <code>siem-edge</code> 網路上各服務自己的 nginx。改網域、換憑證都<b>不用重啟</b>：Traefik 監看設定目錄，檔案一變就生效。</p>
+  <div class="status"><b>日常只需要記一個指令：<code>./traefik.sh</code>。</b>它會開 fzf 選單，啟動、停止、看狀態、看 log 都在裡面；選單裡的 <code>sites</code> 會帶你進網域與憑證管理（<code>traefik-site.sh</code>）。所有選項也都能直接帶參數執行，方便寫進 cron 或 SSH 一行指令。</div>
+
+  <div class="route" role="img" aria-label="兩條流程。流量：用戶端經 WAF 到主機 443 的 dev-log-traefik，依網域分流到各服務 nginx，再到 Loki 或 Prometheus。憑證：中央主機的 TWCA 憑證由 ssl-pull.sh 每天拉取、驗證、放進 certs 目錄，Traefik 自動重讀。">
+    <div class="lane b">
+      <div class="lname">流量</div>
+      <div class="st"><b>用戶端</b><span>Vector / Alloy / Grafana / Log Agent</span></div>
+      <div class="st"><b>五個網域之一</b><span>HTTPS 443</span></div>
+      <div class="st"><b>WAF</b><span>回源 203.145.203.92:443</span></div>
+      <div class="st key"><b>dev-log-traefik :443</b><span>TWCA *.niu.edu.tw · 依網域分流</span></div>
+      <div class="st"><b>各服務 nginx :80</b><span>siem-edge 網路 · Basic Auth</span></div>
+      <div class="st"><b>Loki / Prometheus</b><span>容器內網，不對外</span></div>
+    </div>
+    <div class="lane a">
+      <div class="lname">憑證</div>
+      <div class="st"><b>中央主機</b><span>120.101.0.63 · TWCA 訂單</span></div>
+      <div class="st key"><b>ssl-pull.sh</b><span>cron 每日 03:17</span></div>
+      <div class="st"><b>套用前驗證</b><span>配對 · 效期 · 中繼鏈 · 涵蓋五網域</span></div>
+      <div class="st"><b>certs/</b><span>備份舊檔 → 安裝新檔</span></div>
+      <div class="st"><b>重寫 tls.yml</b><span>Traefik 自動重讀，不中斷</span></div>
+      <div class="st"><b>逐網域驗 443</b><span>序號全對才算完成</span></div>
+    </div>
+    <p class="cap">紅色與藍色實心格是本專案的元件。WAF、各服務 nginx、Loki / Prometheus 由各自的文件負責，這裡不碰。</p>
+  </div>
+</header>
+
+<nav class="scroll" aria-label="章節">
+  <a href="#start">五分鐘上手</a><a href="#files">檔案</a><a href="#deploy">部署到主機</a><a href="#switch">從 nginx 版切換</a><a href="#daily">日常操作</a><a href="#sites">網域管理</a><a href="#cert">憑證</a><a href="#test">看懂 test 結果</a><a href="#security">版本與 CVE</a><a href="#trouble">故障排除</a><a href="#ref">指令速查</a><a href="#open">待確認</a>
+</nav>
+
+<main>
+<section class="band wrap" id="start">
+  <h2>五分鐘上手</h2>
+  <p>主機上要有 Docker（含 <code>docker compose</code>）、<code>fzf</code>、<code>jq</code>、<code>openssl</code>。沒有 fzf 腳本仍能用，會退回輸入編號的選單。</p>
+  <div class="code"><div class="h"><span>第一次在主機上啟動</span><button class="cp">複製</button></div><pre><code>sudo apt install -y fzf jq            # Ubuntu；macOS 用 brew install fzf jq
+cd /opt/dev-log-traefix
+
+./traefik-site.sh init                # 建 siem-edge 網路、.env、acme.json（只需一次）
+./ssl-pull.sh --apply                 # 從中央主機拉 TWCA 憑證放進 certs/
+./traefik.sh start                    # 啟動前檢查 → 啟動 → 等到 healthy → 顯示狀態
+./traefik-site.sh test                # 每個網域：DNS、憑證、實際分流</code></pre></div>
+  <p>之後只要 <code>./traefik.sh</code>。選單操作：<kbd>↑</kbd><kbd>↓</kbd> 或直接打字篩選，<kbd>Enter</kbd> 執行，<kbd>Esc</kbd> 離開；右側會即時預覽反白項目的狀態。</p>
+</section>
+
+<section class="band wrap" id="files">
+  <h2>檔案：腳本產生設定，人只改 .env</h2>
+  <div class="tw"><table class="stack">
+    <thead><tr><th>路徑</th><th>用途</th><th>誰會改它</th></tr></thead>
+    <tbody>
+      <tr><td data-l="路徑"><code>traefik.sh</code></td><td data-l="用途">啟停與監看選單（日常入口）</td><td data-l="誰改">—</td></tr>
+      <tr><td data-l="路徑"><code>traefik-site.sh</code></td><td data-l="用途">網域、憑證、測試選單</td><td data-l="誰改">—</td></tr>
+      <tr><td data-l="路徑"><code>ssl-pull.sh</code></td><td data-l="用途">向中央主機拉 TWCA 憑證並套用</td><td data-l="誰改">—</td></tr>
+      <tr><td data-l="路徑"><code>Dockerfile</code></td><td data-l="用途">官方 <code>traefik:&lt;版本&gt;</code> 加一層 <code>apk upgrade</code>（見<a href="#security">版本與 CVE</a>）</td><td data-l="誰改">—</td></tr>
+      <tr><td data-l="路徑"><code>docker-compose.yml</code></td><td data-l="用途">Traefik 靜態設定（port、逾時、ACME）全部寫成 CLI 參數</td><td data-l="誰改">人（少改）</td></tr>
+      <tr><td data-l="路徑"><code>.env</code></td><td data-l="用途">port、Dashboard port、ACME 設定、網路名稱</td><td data-l="誰改">人</td></tr>
+      <tr><td data-l="路徑"><code>config/traefik/dynamic/tls.yml</code></td><td data-l="用途">預設憑證與 TLS 版本</td><td data-l="誰改">腳本</td></tr>
+      <tr><td data-l="路徑"><code>config/traefik/dynamic/site-&lt;網域&gt;.yml</code></td><td data-l="用途">一個網域一個檔：路由 + 後端 + 健康檢查</td><td data-l="誰改">腳本</td></tr>
+      <tr><td data-l="路徑"><code>config/traefik/certs/</code></td><td data-l="用途"><code>fullchain.pem</code>、<code>privkey.pem</code> 與備份</td><td data-l="誰改">腳本</td></tr>
+      <tr><td data-l="路徑"><code>data/acme.json</code></td><td data-l="用途">Let's Encrypt 憑證（權限必須 600）</td><td data-l="誰改">Traefik</td></tr>
+    </tbody>
+  </table></div>
+  <div class="code"><div class="h"><span>.env 可調的值</span></div><pre><code>TRAEFIK_VERSION=v3.8.0  # 固定到 patch 版；升級前先 ./traefik.sh cve &lt;新版本&gt;
+HTTP_PORT=80            # 對外 http，一律 301 轉 https
+HTTPS_PORT=443          # 與 nginx 版並存測試時改 8443
+DASHBOARD_PORT=8090     # 只綁 127.0.0.1
+LOG_LEVEL=INFO
+ACME_EMAIL=             # 只有選 letsencrypt 的網域才用到
+ACME_CA_SERVER=https://acme-v02.api.letsencrypt.org/directory
+EDGE_NET=siem-edge</code></pre></div>
+  <p><code>site-*.yml</code> 與 <code>tls.yml</code> 開頭寫著「由腳本產生」，<b>不要手改</b>；要改就重跑 <code>add</code>，腳本會先做連線檢查，載入失敗會自動還原。</p>
+</section>
+
+<section class="band wrap" id="deploy">
+  <h2>部署到主機：同步目錄，憑證與 .env 不帶過去</h2>
+  <div class="code"><div class="h"><span>從開發機同步（在 logging-agent 目錄執行）</span><button class="cp">複製</button></div><pre><code>rsync -av \
+  --exclude '.env' --exclude 'data/' \
+  --exclude 'config/traefik/certs/*.pem*' \
+  dev-log-traefix/ &lt;帳號&gt;@203.145.203.92:/opt/dev-log-traefix/</code></pre></div>
+  <ol class="steps">
+    <li>開發機上的 <code>certs/</code> 是自簽測試憑證，<b>不要</b>同步上去；主機上的正式憑證由 <code>ssl-pull.sh</code> 取得。</li>
+    <li>執行腳本的帳號要能跑 <code>docker</code>（在 <code>docker</code> 群組），也要有 <code>~/.ssh/twca_pull</code> 金鑰並能 SSH 到 <code>devai@120.101.0.63</code>。</li>
+    <li>設定每日自動更新憑證（用同一個帳號的 crontab）：</li>
+  </ol>
+  <div class="code"><div class="h"><span>crontab -e</span><button class="cp">複製</button></div><pre><code>17 3 * * * /opt/dev-log-traefix/ssl-pull.sh --apply &gt;/dev/null 2&gt;&amp;1</code></pre></div>
+  <p>執行紀錄在 <code>~/twca-cert-logs/cert-pull_&lt;時間&gt;.log</code>，一次一個檔。</p>
+</section>
+
+<section class="band wrap" id="switch">
+  <h2>從 nginx 版切換：先並存驗證，再換 443</h2>
+  <p>同一台主機的 443 只能給一個容器。<code>./traefik.sh start</code> 若發現 443 被 <code>dev-mon-nginx-proxy</code> 佔用，會直接拒絕啟動並提示。</p>
+  <div class="two">
+    <div>
+      <h3>1. 並存驗證（不影響線上）</h3>
+      <div class="code"><div class="h"><span>Traefik 改用 8443 / 8081</span><button class="cp">複製</button></div><pre><code>cd /opt/dev-log-traefix
+sed -i 's/^HTTPS_PORT=.*/HTTPS_PORT=8443/; s/^HTTP_PORT=.*/HTTP_PORT=8081/' .env
+./traefik.sh start
+./traefik-site.sh test        # 自動改測 8443</code></pre></div>
+    </div>
+    <div>
+      <h3>2. 正式切換（中斷數秒）</h3>
+      <div class="code"><div class="h"><span>停 nginx 版 → Traefik 接手 443</span><button class="cp">複製</button></div><pre><code>cd /opt/dev-log-traefix
+sed -i 's/^HTTPS_PORT=.*/HTTPS_PORT=443/; s/^HTTP_PORT=.*/HTTP_PORT=80/' .env
+./traefik.sh stop -y
+( cd /opt/dev-mon-nginx-proxy &amp;&amp; docker compose down )
+./traefik.sh start &amp;&amp; ./traefik-site.sh test</code></pre></div>
+    </div>
+  </div>
+  <div class="code"><div class="h"><span>退回 nginx 版</span><button class="cp">複製</button></div><pre><code>/opt/dev-log-traefix/traefik.sh stop -y
+( cd /opt/dev-mon-nginx-proxy &amp;&amp; docker compose up -d )</code></pre></div>
+  <p>切換後記得把 nginx 版的 cron（若有排 <code>dev-mon-nginx-proxy/ssl-pull.sh</code>）停掉，換成本專案的那一行。</p>
+</section>
+
+<section class="band wrap" id="daily">
+  <h2>日常操作：<code>./traefik.sh</code></h2>
+  <div class="tw"><table class="stack">
+    <thead><tr><th>選項</th><th>做什麼</th><th>何時用</th></tr></thead>
+    <tbody>
+      <tr><td data-l="選項"><code>start</code></td><td data-l="做什麼">啟動前檢查 → <code>docker compose up -d</code> → 等 healthy → 顯示狀態</td><td data-l="何時用">開機、維護後</td></tr>
+      <tr><td data-l="選項"><code>status</code></td><td data-l="做什麼">容器狀態、對外 port、每個網域的路由是否 enabled、哪些後端健康檢查 DOWN</td><td data-l="何時用">有人回報連不上時第一個看</td></tr>
+      <tr><td data-l="選項"><code>sites</code></td><td data-l="做什麼">進入 <code>traefik-site.sh</code>：新增 / 移除網域、測試、憑證</td><td data-l="何時用">加網域、換後端、換憑證</td></tr>
+      <tr><td data-l="選項"><code>logs</code> / <code>access</code></td><td data-l="做什麼">即時 log；<code>access</code> 只看請求紀錄（含網域與實際送到的後端）。<kbd>Ctrl</kbd>+<kbd>C</kbd> 回選單</td><td data-l="何時用">追某個請求</td></tr>
+      <tr><td data-l="選項"><code>errors</code></td><td data-l="做什麼">最近 24 小時的錯誤與警告</td><td data-l="何時用">設定沒生效、憑證讀不到</td></tr>
+      <tr><td data-l="選項"><code>dashboard</code></td><td data-l="做什麼">Traefik 內建 Dashboard，只綁 <code>127.0.0.1:8090</code></td><td data-l="何時用">看路由、服務、中介層全貌</td></tr>
+      <tr><td data-l="選項"><code>check</code></td><td data-l="做什麼">只做啟動前檢查，不啟動</td><td data-l="何時用">改完 .env 想先確認</td></tr>
+      <tr><td data-l="選項"><code>cve</code></td><td data-l="做什麼">查目前版本有沒有 Traefik 官方安全公告，並用 Trivy 掃映像檔</td><td data-l="何時用">每月一次、升級前</td></tr>
+      <tr><td data-l="選項"><code>restart</code> / <code>update</code> / <code>stop</code></td><td data-l="做什麼">重建容器 / 重建映像（重新拉官方版 + Alpine 安全更新）並套用 / 停止，都會先確認</td><td data-l="何時用">升級版本、套用安全修補；改網域與憑證<b>不需要</b>重啟</td></tr>
+      <tr><td data-l="選項"><code>shell</code></td><td data-l="做什麼">進容器 <code>sh</code></td><td data-l="何時用">除錯</td></tr>
+    </tbody>
+  </table></div>
+  <h3>啟動前檢查會看什麼</h3>
+  <p>Docker 是否在跑、<code>siem-edge</code> 網路（沒有就自動建）、<code>acme.json</code> 權限、憑證是否過期或還是自簽、設定了幾個網域、80 / 443 / 8090 是否被別的容器或程式佔用。任一項失敗就不啟動，並說明原因；確定要硬起來用 <code>FORCE=1 ./traefik.sh start</code>。</p>
+  <div class="code"><div class="h"><span>遠端看 Dashboard（在自己的電腦執行）</span><button class="cp">複製</button></div><pre><code>ssh -L 8090:127.0.0.1:8090 &lt;帳號&gt;@203.145.203.92
+# 再開 http://127.0.0.1:8090/dashboard/</code></pre></div>
+</section>
+
+<section class="band wrap" id="sites">
+  <h2>網域管理：<code>./traefik-site.sh</code></h2>
+  <p>選 <code>add</code> 依序問四件事，每一步都可用 fzf 選或直接打字（打的字剛好模糊比對到別的項目時，按 <kbd>Alt</kbd>+<kbd>Enter</kbd> 強制用輸入的文字）：</p>
+  <ol class="steps">
+    <li><b>網域</b>：先列出五個規劃中的網域，標示已設定 / 未設定；也可打新的。</li>
+    <li><b>憑證模式</b>：<code>file</code>（TWCA 萬用憑證，預設）或 <code>letsencrypt</code>（見<a href="#cert">憑證</a>）。</li>
+    <li><b>後端</b>：列出 <code>siem-edge</code> 網路上的容器（自動帶 <code>:80</code>），或打 <code>IP:port</code>。</li>
+    <li><b>健康檢查路徑</b>：Loki 預設 <code>/ready</code>、Prometheus 預設 <code>/-/ready</code>，留空 = 不設。</li>
+  </ol>
+  <p>接著腳本依序檢查，任一關失敗就停，<b>不會動到線上設定</b>：</p>
+  <div class="tw"><table>
+    <thead><tr><th>步驟</th><th>檢查</th><th>失敗時</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>網域格式</td><td>中止</td></tr>
+      <tr><td>2</td><td>萬用憑證是否涵蓋此網域（<code>*.niu.edu.tw</code> 只涵蓋一層，<code>a.b.niu.edu.tw</code> 不行）</td><td>中止</td></tr>
+      <tr><td>3</td><td>後端格式 <code>host:port</code></td><td>中止</td></tr>
+      <tr><td>4</td><td>從 <code>siem-edge</code> 內實際連後端；401 / 403 / 404 都算通</td><td>互動模式詢問是否仍加入；帶參數模式中止</td></tr>
+      <tr><td>—</td><td>健康檢查路徑必須回 2xx / 3xx</td><td>詢問改成不設，否則中止</td></tr>
+      <tr><td>5</td><td>寫入 <code>site-&lt;網域&gt;.yml</code>（先寫暫存檔再改名，Traefik 不會讀到半個檔）</td><td>—</td></tr>
+      <tr><td>6</td><td>向 Traefik API 確認 router 狀態為 <code>enabled</code>，接著自動跑 <code>test</code></td><td>還原成舊檔（或刪除新檔）</td></tr>
+    </tbody>
+  </table></div>
+  <div class="status"><b>健康檢查是雙面刃。</b>Traefik 定期打這個路徑，回非 2xx / 3xx 就把後端摘掉，<b>整個網域回 503</b>。若後端 nginx 對 <code>/ready</code> 也要求帳密（回 401），請留空不設。腳本會先實測，不通就不讓你設。</div>
+  <div class="code"><div class="h"><span>不進選單，直接帶參數</span><button class="cp">複製</button></div><pre><code>./traefik-site.sh add loki-sys.niu.edu.tw loki-nginx-sys:80 /ready file
+./traefik-site.sh add prom-sys.niu.edu.tw prom-nginx-sys:80 ""        # 不設健康檢查
+./traefik-site.sh list
+./traefik-site.sh remove prom-sys.niu.edu.tw -y      # 移除的檔備份在 data/removed/</code></pre></div>
+  <h3>目前的對應</h3>
+  <div class="tw"><table class="stack">
+    <thead><tr><th>網域</th><th>後端</th><th>憑證</th><th>健康檢查</th></tr></thead>
+    <tbody>
+      <tr><td data-l="網域"><code>loki-net.niu.edu.tw</code></td><td data-l="後端"><code>loki-nginx:80</code></td><td data-l="憑證">file</td><td data-l="健康檢查"><code>/ready</code></td></tr>
+      <tr><td data-l="網域"><code>loki-net-udp-sflow.niu.edu.tw</code></td><td data-l="後端"><code>loki-nginx-net:80</code></td><td data-l="憑證">file</td><td data-l="健康檢查"><code>/ready</code></td></tr>
+      <tr><td data-l="網域"><code>prom-net.niu.edu.tw</code></td><td data-l="後端"><code>prom-nginx:80</code></td><td data-l="憑證">file</td><td data-l="健康檢查"><code>/-/ready</code></td></tr>
+      <tr><td data-l="網域"><code>loki-sys.niu.edu.tw</code></td><td data-l="後端" class="tbd">待確認</td><td data-l="憑證">—</td><td data-l="健康檢查">—</td></tr>
+      <tr><td data-l="網域"><code>prom-sys.niu.edu.tw</code></td><td data-l="後端" class="tbd">待確認</td><td data-l="憑證">—</td><td data-l="健康檢查">—</td></tr>
+    </tbody>
+  </table></div>
+  <p>網域名和後端容器名<b>對不起來</b>（例如 <code>loki-net-udp-sflow</code> 接的是 <code>loki-nginx-net</code>），加網域時請對照這張表，接反了服務照樣會通，只是資料寫進另一套。</p>
+</section>
+
+<section class="band wrap" id="cert">
+  <h2>憑證：TWCA 萬用憑證為主，Let's Encrypt 備用</h2>
+  <div class="tw"><table class="stack">
+    <thead><tr><th>模式</th><th>來源</th><th>適用</th><th>注意</th></tr></thead>
+    <tbody>
+      <tr><td data-l="模式"><code>file</code>（預設）</td><td data-l="來源">TWCA <code>*.niu.edu.tw</code>，<code>ssl-pull.sh</code> 每日從中央主機拉</td><td data-l="適用">五個網域全部；前面有 WAF</td><td data-l="注意">只涵蓋一層子網域</td></tr>
+      <tr><td data-l="模式"><code>letsencrypt</code></td><td data-l="來源">Traefik 自動申請、到期前自動續約，存在 <code>data/acme.json</code></td><td data-l="適用">非 <code>niu.edu.tw</code> 的網域，或多層子網域</td><td data-l="注意">外部必須能經 80 port 直連本機；WAF 要放行 <code>/.well-known/acme-challenge/</code></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3><code>ssl-pull.sh</code>：每日自動更新</h3>
+  <p>改寫自同事為 nginx 版寫的同名工具，流程不變，只把 nginx 專屬的部分換成 Traefik 的做法。預設<b>只檢查不套用</b>，加 <code>--apply</code> 才會動檔案。</p>
+  <ol class="steps">
+    <li>SSH 到中央主機拿 <code>order.json</code>（憑證、中繼鏈、私鑰）。</li>
+    <li>與本機 <code>certs/fullchain.pem</code> 比對序號，相同就結束。若相同但 14 天內到期，記一筆警告：中央可能還沒續約。</li>
+    <li><b>套用前驗證</b>：私鑰配對、未過期、有中繼鏈、涵蓋全部五個網域。任一項不過就中止，線上檔案不動。（Traefik 沒有 <code>nginx -t</code>，所以能驗的都在這一步先驗。）</li>
+    <li>備份舊檔為 <code>*.pem.&lt;日期_時間&gt;</code>（只留最近 10 份），安裝新檔。</li>
+    <li>重寫 <code>dynamic/tls.yml</code>，Traefik 偵測到變更就重讀憑證，不重啟、不中斷連線。</li>
+    <li>逐一以 SNI 連本機 443，確認每個網域回應的都是新序號。<b>全部不符</b>代表 Traefik 沒吃到新檔，自動還原舊憑證。</li>
+  </ol>
+  <div class="code"><div class="h"><span>手動操作</span><button class="cp">複製</button></div><pre><code>./ssl-pull.sh                       # 只檢查
+./ssl-pull.sh --apply               # 有新憑證就套用
+./traefik-site.sh cert              # 目前憑證：主體、SAN、序號、到期日、涵蓋哪些網域
+./traefik-site.sh cert install fullchain.pem privkey.pem   # 手上已有檔案時
+./traefik-site.sh cert reload       # certs/ 被其他方式換掉後，讓 Traefik 重讀</code></pre></div>
+  <p>可用環境變數覆寫的值：<code>CENTRAL_HOST_SSH</code>、<code>CENTRAL_PULL_KEY</code>、<code>CERTS_DIR</code>、<code>LOG_DIR</code>、<code>KEEP_BACKUPS</code>；<code>ORDER_JSON=/path/order.json</code> 改讀本機檔案、不連中央主機（離線或測試用）。同一時間只會跑一份，cron 和手動撞在一起時後者會直接退出。</p>
+  <details>
+    <summary>本機開發：<code>cert selfsign</code></summary>
+    <p>沒有正式憑證時，<code>./traefik-site.sh cert selfsign</code> 會產生 90 天的自簽 <code>*.niu.edu.tw</code>，讓本機能測分流。此時 <code>test</code> 會顯示「憑證驗證失敗」，屬正常。若 <code>certs/</code> 裡已經是正式憑證，會先要求確認才覆蓋。</p>
+  </details>
+</section>
+
+<section class="band wrap" id="test">
+  <h2>看懂 test 結果</h2>
+  <p><code>./traefik-site.sh test [網域]</code> 直接連本機（<code>127.0.0.1</code>，不經 WAF），每個網域檢查 DNS、router 狀態、憑證、實際請求。</p>
+  <div class="tw"><table class="stack">
+    <thead><tr><th>看到</th><th>意思</th><th>怎麼辦</th></tr></thead>
+    <tbody>
+      <tr><td data-l="看到"><span class="ok">HTTP 401</span></td><td data-l="意思">已到後端 nginx，在等帳密</td><td data-l="怎麼辦">正常</td></tr>
+      <tr><td data-l="看到"><span class="ok">HTTP 200 / 404（後端回的）</span></td><td data-l="意思">已到後端</td><td data-l="怎麼辦">正常</td></tr>
+      <tr><td data-l="看到"><span class="bad">404 page not found</span></td><td data-l="意思">Traefik 沒有這個網域的路由</td><td data-l="怎麼辦"><code>list</code> 看有沒有設；<code>errors</code> 看 site 檔是否載入失敗</td></tr>
+      <tr><td data-l="看到"><span class="bad">HTTP 502 / 504</span></td><td data-l="意思">連不到後端</td><td data-l="怎麼辦">後端容器沒跑、沒接 <code>siem-edge</code>、或 port 錯</td></tr>
+      <tr><td data-l="看到"><span class="bad">HTTP 503</span></td><td data-l="意思">後端被健康檢查摘掉</td><td data-l="怎麼辦"><code>./traefik.sh status</code> 看哪個 DOWN；重跑 <code>add</code> 改路徑或不設</td></tr>
+      <tr><td data-l="看到"><span class="bad">回應 Traefik 內建自簽憑證</span></td><td data-l="意思"><code>certs/</code> 沒讀到</td><td data-l="怎麼辦">檔案是否存在、權限；<code>./traefik.sh errors</code></td></tr>
+      <tr><td data-l="看到"><span class="bad">443 回應序號 ≠ 檔案</span></td><td data-l="意思">換了憑證，Traefik 還沒重讀</td><td data-l="怎麼辦"><code>./traefik-site.sh cert reload</code></td></tr>
+      <tr><td data-l="看到"><span class="bad">憑證驗證失敗</span></td><td data-l="意思">自簽、不受信任，或缺中繼鏈</td><td data-l="怎麼辦">正式環境：<code>cert</code> 看「鏈」是否 ≥ 2 張</td></tr>
+      <tr><td data-l="看到"><span class="tbd">DNS → 其他 IP</span></td><td data-l="意思">網域經 WAF 時會解析到 WAF 的 IP</td><td data-l="怎麼辦">若有 WAF 屬正常</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="band wrap" id="security">
+  <h2>版本與 CVE：固定版本、自建一層、定期查</h2>
+  <p>Traefik 是對外的第一道門，近一年官方發了 70 多則安全公告（2026-12 查詢），大多集中在 ForwardAuth、BasicAuth、Kubernetes provider 與 HTTP/3。本專案只用 file provider，沒有啟用那些中介層，但仍以「目前版本沒有任何未修公告」為基準。</p>
+  <div class="tw"><table class="stack">
+    <thead><tr><th>做法</th><th>為什麼</th></tr></thead>
+    <tbody>
+      <tr><td data-l="做法">版本固定到 patch（<code>.env</code> 的 <code>TRAEFIK_VERSION=v3.8.0</code>），不用浮動 tag</td><td data-l="為什麼">才知道線上跑的確切版本，對得上公告的受影響範圍；升級是刻意的動作</td></tr>
+      <tr><td data-l="做法">自建映像：官方映像檔 + <code>apk upgrade</code></td><td data-l="為什麼">官方映像檔只在 Traefik 發版時重建，期間 Alpine 基底出的 CVE 要等下一版。2026-12-04 實測：官方 v3.8.0 映像檔有 28 個 Alpine 套件漏洞（openssl、busybox、zlib，其中 HIGH 7 個），加這一層後為 0</td></tr>
+      <tr><td data-l="做法">不掛 <code>docker.sock</code>、Dashboard 只綁 <code>127.0.0.1</code></td><td data-l="為什麼">proxy 被打穿也拿不到主機的 Docker 控制權</td></tr>
+      <tr><td data-l="做法">Trivy 固定 <code>0.76.2</code>、以唯讀 tar 掃描，不給 socket</td><td data-l="為什麼">Trivy 的 Docker Hub 映像檔 0.69.4～0.69.6 曾在 2026-03 被植入竊密程式；掃描器本身也要當成不可信</td></tr>
+    </tbody>
+  </table></div>
+  <div class="code"><div class="h"><span>每月檢查 / 升級流程</span><button class="cp">複製</button></div><pre><code>./traefik.sh cve --scan          # 目前版本：官方公告 + 映像檔掃描
+./traefik.sh update              # 只有 Alpine 套件要修：重建映像（版本不變）
+
+./traefik.sh cve v3.8.1          # 要升 Traefik：先查候選版本
+sed -i 's/^TRAEFIK_VERSION=.*/TRAEFIK_VERSION=v3.8.1/' .env
+./traefik.sh update &amp;&amp; ./traefik-site.sh test</code></pre></div>
+  <p><code>cve</code> 會把 GitHub 上 traefik/traefik 的全部公告抓下來，用每則公告的受影響版本範圍比對（正確處理 <code>-rc</code> 預發版），列出受影響的公告與修正版本，並提示是否已是最新正式版。可以排進 cron 每週跑一次 <code>./traefik.sh cve</code>，輸出有 <code>✘</code> 就通知。</p>
+</section>
+
+<section class="band wrap" id="trouble">
+  <h2>故障排除</h2>
+  <details open>
+    <summary>啟動時說 port 被佔用</summary>
+    <p>訊息會寫出是哪個容器或程式。是 <code>dev-mon-nginx-proxy</code> 就照<a href="#switch">切換步驟</a>處理；8090 衝突就改 <code>.env</code> 的 <code>DASHBOARD_PORT</code>。</p>
+  </details>
+  <details>
+    <summary>改了 site 檔或 .env 沒生效</summary>
+    <p>site 檔與 <code>tls.yml</code> 改了會自動生效；<code>.env</code> 與 <code>docker-compose.yml</code> 是<b>靜態設定</b>，要 <code>./traefik.sh restart</code>。手改 site 檔若 YAML 寫錯，該網域會消失（404），用 <code>./traefik.sh errors</code> 看錯在哪。</p>
+  </details>
+  <details>
+    <summary>大量 push 或長查詢被切斷</summary>
+    <p>對用戶端的讀寫逾時已設 300 秒、閒置 600 秒，對後端等回應 300 秒（Traefik v3 預設只有 60 秒）。若仍不夠，改 <code>docker-compose.yml</code> 裡 <code>respondingTimeouts</code> 與 <code>forwardingTimeouts</code> 再 <code>restart</code>。</p>
+  </details>
+  <details>
+    <summary>後端看到的來源 IP 全是 WAF 的</summary>
+    <p>確認 WAF 回源 IP 後，打開 <code>docker-compose.yml</code> 裡 <code>forwardedHeaders.trustedIPs</code> 那一行並填入，再 <code>restart</code>。<b>不要填 <code>0.0.0.0/0</code></b>，那等於允許任何人偽造 <code>X-Forwarded-For</code>。</p>
+  </details>
+  <details>
+    <summary>Let's Encrypt 申請不到</summary>
+    <p><code>./traefik.sh errors</code> 看 ACME 錯誤。常見原因：DNS 沒指到本機、WAF 擋了 80 port 的驗證路徑、<code>acme.json</code> 權限不是 600。測試期間把 <code>.env</code> 的 <code>ACME_CA_SERVER</code> 換成 staging，避免撞到正式站的速率限制。</p>
+  </details>
+  <details>
+    <summary>ssl-pull.sh 說「另一個 ssl-pull.sh 正在執行」</summary>
+    <p>先確認真的沒有在跑（<code>pgrep -f ssl-pull.sh</code>），再刪除 <code>data/.ssl-pull.lock</code>。</p>
+  </details>
+  <details>
+    <summary>loki-net-udp-sflow 要收 UDP</summary>
+    <p>UDP 沒有 SNI 或 Host 可判斷，<b>無法依網域分流</b>。若這個入口要直接收 sFlow 的 UDP 封包，必須用固定 port 對應，不能走本 proxy；本 proxy 只處理它的 HTTPS 部分。</p>
+  </details>
+</section>
+
+<section class="band wrap" id="ref">
+  <h2>指令速查</h2>
+  <div class="two">
+    <div class="code"><div class="h"><span>traefik.sh：啟停與監看</span></div><pre><code>./traefik.sh                 # fzf 選單
+./traefik.sh start           # FORCE=1 略過檢查
+./traefik.sh stop [-y]
+./traefik.sh restart [-y]
+./traefik.sh update
+./traefik.sh cve [--scan] [版本]
+./traefik.sh status
+./traefik.sh check
+./traefik.sh logs | access | errors
+./traefik.sh dashboard
+./traefik.sh shell
+./traefik.sh sites ...       # 轉給 traefik-site.sh</code></pre></div>
+    <div class="code"><div class="h"><span>traefik-site.sh：網域與憑證</span></div><pre><code>./traefik-site.sh            # fzf 選單
+./traefik-site.sh init
+./traefik-site.sh add &lt;網域&gt; &lt;host:port&gt; [健康檢查] [file|letsencrypt]
+./traefik-site.sh list
+./traefik-site.sh test [網域]
+./traefik-site.sh remove &lt;網域&gt; [-y]
+./traefik-site.sh cert [info|pull|install|reload|selfsign]
+
+./ssl-pull.sh [--apply]</code></pre></div>
+  </div>
+</section>
+
+<section class="band wrap" id="open">
+  <h2>待確認</h2>
+  <div class="tw"><table class="stack">
+    <thead><tr><th>項目</th><th>影響</th><th>確認後要改</th></tr></thead>
+    <tbody>
+      <tr><td data-l="項目"><code>loki-sys</code>、<code>prom-sys</code> 的後端容器名</td><td data-l="影響">這兩個網域目前沒有路由，連進來會 404</td><td data-l="要改"><code>./traefik-site.sh add</code></td></tr>
+      <tr><td data-l="項目">WAF 回源 IP</td><td data-l="影響">後端看不到真實來源 IP</td><td data-l="要改"><code>docker-compose.yml</code> 的 <code>trustedIPs</code></td></tr>
+      <tr><td data-l="項目">WAF 是否放行 80 port</td><td data-l="影響">決定能否使用 <code>letsencrypt</code> 模式</td><td data-l="要改">不放行就維持全部 <code>file</code></td></tr>
+      <tr><td data-l="項目">若有網域最終不用萬用憑證</td><td data-l="影響"><code>ssl-pull.sh</code> 驗證不涵蓋該網域會中止</td><td data-l="要改">從 <code>ssl-pull.sh</code> 的 <code>VERIFY_NAMES</code> 移除</td></tr>
+    </tbody>
+  </table></div>
+</section>
+</main>
+
+<footer class="band wrap">
+  <p>dev-log-traefik · Traefik v3.8.0（2026-12-04 無已知未修公告）· 共用網路 <code>siem-edge</code> · 對外 IP <code>203.145.203.92</code>。相關文件：<code>spec/dev-mon-nginx-proxy.html</code>（nginx 版規格）、<code>spec/Ubuntu主機憑證自動化操作手冊.html</code>。</p>
+</footer>
+
+<script>
+{
+  for (const b of document.querySelectorAll('button.cp')) {
+    b.addEventListener('click', async () => {
+      const code = b.closest('.code').querySelector('code').textContent;
+      try { await navigator.clipboard.writeText(code); b.textContent = '已複製'; }
+      catch (e) {
+        const r = document.createRange(); r.selectNodeContents(b.closest('.code').querySelector('pre'));
+        const s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = '已選取，請按 Ctrl+C';
+      }
+      setTimeout(() => { b.textContent = '複製'; }, 1800);
+    });
+  }
+}
+</script>
+</body>
+</html>
