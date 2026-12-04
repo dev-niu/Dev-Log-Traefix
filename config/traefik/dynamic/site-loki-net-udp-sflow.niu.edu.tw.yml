@@ -1,9 +1,9 @@
 # 由 traefik-site.sh 產生。要改請重跑 ./traefik-site.sh add，手動修改會被覆蓋。
 # domain: loki-net-udp-sflow.niu.edu.tw
 # backend: loki-nginx-net:80
-# health: /ready
+# health: 
 # tls: file
-# updated: 2026-12-04 10:50:02 by willis
+# updated: 2026-12-04 12:45:07 by net
 http:
   routers:
     loki-net-udp-sflow-niu-edu-tw:
@@ -17,8 +17,3 @@ http:
         passHostHeader: true     # 後端 nginx 收到原本的 Host（= nginx 版的 proxy_set_header Host $host）
         servers:
           - url: "http://loki-nginx-net:80"
-        # 主動健康檢查：非 2xx/3xx 會把後端標為不健康 → 此網域全部回 503
-        healthCheck:
-          path: /ready
-          interval: 15s
-          timeout: 5s

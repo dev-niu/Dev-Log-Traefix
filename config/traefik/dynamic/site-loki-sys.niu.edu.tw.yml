@@ -1,0 +1,19 @@
+# 由 traefik-site.sh 產生。要改請重跑 ./traefik-site.sh add，手動修改會被覆蓋。
+# domain: loki-sys.niu.edu.tw
+# backend: loki-nginx-sys:80
+# health: 
+# tls: file
+# updated: 2026-12-04 12:45:08 by net
+http:
+  routers:
+    loki-sys-niu-edu-tw:
+      rule: "Host(`loki-sys.niu.edu.tw`)"
+      entryPoints: [websecure]
+      service: loki-sys-niu-edu-tw
+      tls: {}            # 用 tls.yml 的萬用憑證
+  services:
+    loki-sys-niu-edu-tw:
+      loadBalancer:
+        passHostHeader: true     # 後端 nginx 收到原本的 Host（= nginx 版的 proxy_set_header Host $host）
+        servers:
+          - url: "http://loki-nginx-sys:80"
