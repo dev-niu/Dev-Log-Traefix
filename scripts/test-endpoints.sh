@@ -8,6 +8,8 @@
 #   ./scripts/test-endpoints.sh --local         # 只能在伺服器上用：網域入口改連本機的 Traefik（繞過前面的 WAF）
 #   ./scripts/test-endpoints.sh loki-net prom-net   # 只測指定的服務（可和其他參數混用）
 #   ./scripts/test-endpoints.sh --pick          # 用 fzf 勾選要測哪些（Tab 多選）
+#   ./scripts/test-endpoints.sh --via=127.0.0.1:8443   # 網域入口改連指定位址（從你的電腦經 SSH 通道測 Traefik）：
+#       先另開視窗：ssh -L 8443:127.0.0.1:443 root@203.145.203.92
 #   服務名稱：loki-net  loki-net-udp-sflow  loki-sys  prom-net  prom-sys
 #
 # 在哪裡跑：
@@ -34,12 +36,13 @@ SERVICES=(
 
 if [ -t 1 ]; then R=$'\e[31m' G=$'\e[32m' Y=$'\e[33m' B=$'\e[1m' D=$'\e[2m' N=$'\e[0m'; else R= G= Y= B= D= N=; fi
 
-AUTH=false LOCAL=false PICK=false ONLY=()
+AUTH=false LOCAL=false PICK=false VIA="" ONLY=()
 for a in "$@"; do
   case $a in
     --auth)  AUTH=true ;;
     --local) LOCAL=true ;;
     --pick)  PICK=true ;;
+    --via=*) VIA=${a#--via=} ;;
     -h|--help) sed -n '2,/^# =====/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "不認得的參數：$a" >&2; exit 2 ;;
     *) ONLY+=("$a") ;;
@@ -103,13 +106,24 @@ done
 
 if $LOCAL && ! docker inspect -f '{{.State.Running}}' dev-log-traefik 2>/dev/null | grep -q true; then
   echo "${R}--local 要在伺服器上執行${N}（這台機器上沒有在跑的 dev-log-traefik，127.0.0.1:443 不是 Traefik）" >&2
-  echo "在你的電腦上請不要加 --local：./scripts/test-endpoints.sh --auth" >&2
+  echo "在你的電腦上：" >&2
+  echo "  實際路徑（用戶端看到的）：./scripts/test-endpoints.sh --auth" >&2
+  echo "  經 SSH 通道測 Traefik：  先另開視窗 ssh -L 8443:127.0.0.1:443 root@$HOST_IP" >&2
+  echo "                          再執行 ./scripts/test-endpoints.sh --via=127.0.0.1:8443 --auth" >&2
   exit 2
 fi
 
 auth_var() { echo "AUTH_$(echo "$1" | tr 'a-z-' 'A-Z_')"; }   # loki-net → AUTH_LOKI_NET
 
-echo "${B}主機 $HOST_IP${N}　網域入口：$($LOCAL && echo "連本機 127.0.0.1（--local，繞過前面的網路設備）" || echo "走實際 DNS")"
+if [ -n "$VIA" ]; then
+  [[ $VIA =~ ^[^:]+:[0-9]+$ ]] || { echo "--via 格式：主機:port，例如 --via=127.0.0.1:8443" >&2; exit 2; }
+  if ! curl -sk -o /dev/null -m 3 "https://${VIA}/" 2>/dev/null; then
+    echo "${R}連不到 $VIA${N}：SSH 通道開了嗎？另開視窗執行：ssh -L ${VIA##*:}:127.0.0.1:443 root@$HOST_IP" >&2; exit 2
+  fi
+  MODE="經 $VIA（SSH 通道到伺服器的 Traefik，繞過前面的網路設備）"
+elif $LOCAL; then MODE="連本機 127.0.0.1（--local，繞過前面的網路設備）"
+else MODE="走實際 DNS（用戶端真正的路徑）"; fi
+echo "${B}主機 $HOST_IP${N}　網域入口：$MODE"
 echo
 
 FAILS=0
@@ -121,6 +135,11 @@ for line in "${SERVICES[@]}"; do
   dom_url="https://$domain"
   dom_args=()
   $LOCAL && dom_args=(--resolve "$domain:443:127.0.0.1")
+  if [ -n "$VIA" ]; then
+    # 憑證仍以網域驗證（SNI / Host 都是網域），只是 TCP 連到 VIA
+    dom_url="https://$domain:${VIA##*:}"
+    dom_args=(--resolve "$domain:${VIA##*:}:${VIA%:*}")
+  fi
 
   echo "${B}$name${N}"
 

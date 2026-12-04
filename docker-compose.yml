@@ -74,8 +74,10 @@ services:
       - --entrypoints.websecure.transport.respondingTimeouts.readTimeout=300s
       - --entrypoints.websecure.transport.respondingTimeouts.writeTimeout=300s
       - --entrypoints.websecure.transport.respondingTimeouts.idleTimeout=600s
-      # 經過 WAF 時保留真實來源 IP：確認 WAF 回源 IP 後打開（不要填 0.0.0.0/0，等於任人偽造 XFF）
-      # - --entrypoints.websecure.forwardedHeaders.trustedIPs=<WAF_IP>/32
+      # 信任所有來源送來的 X-Forwarded-For（WAF 回源 IP 未定前的權宜設定）。
+      # 注意：任何人都能偽造 XFF，log 裡的來源 IP 不可信；不要拿 XFF 做 IP 白名單。
+      # 確認 WAF IP 後改回只信任 WAF，例如 203.145.203.253/32
+      - --entrypoints.websecure.forwardedHeaders.trustedIPs=0.0.0.0/0
 
       # 對後端的連線：keepalive 池與逾時（對應 nginx 版的 keepalive 64 / proxy_read_timeout 300s）
       - --serversTransport.maxIdleConnsPerHost=64
