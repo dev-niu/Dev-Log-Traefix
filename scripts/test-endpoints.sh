@@ -6,7 +6,9 @@
 #   ./scripts/test-endpoints.sh --auth          # 逐一詢問帳密（不顯示、不存檔），再驗證：
 #                                               #   ① 帶帳密是否 200  ② 兩個入口是不是同一個後端
 #   ./scripts/test-endpoints.sh --local         # 只能在伺服器上用：網域入口改連本機的 Traefik（繞過前面的 WAF）
-#   ./scripts/test-endpoints.sh loki-net prom-net   # 只測指定的服務
+#   ./scripts/test-endpoints.sh loki-net prom-net   # 只測指定的服務（可和其他參數混用）
+#   ./scripts/test-endpoints.sh --pick          # 用 fzf 勾選要測哪些（Tab 多選）
+#   服務名稱：loki-net  loki-net-udp-sflow  loki-sys  prom-net  prom-sys
 #
 # 在哪裡跑：
 #   你的電腦   → 看到的是「用戶端實際的路徑」（經過校園網路 / WAF）
@@ -32,11 +34,12 @@ SERVICES=(
 
 if [ -t 1 ]; then R=$'\e[31m' G=$'\e[32m' Y=$'\e[33m' B=$'\e[1m' D=$'\e[2m' N=$'\e[0m'; else R= G= Y= B= D= N=; fi
 
-AUTH=false LOCAL=false ONLY=()
+AUTH=false LOCAL=false PICK=false ONLY=()
 for a in "$@"; do
   case $a in
     --auth)  AUTH=true ;;
     --local) LOCAL=true ;;
+    --pick)  PICK=true ;;
     -h|--help) sed -n '2,/^# =====/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "不認得的參數：$a" >&2; exit 2 ;;
     *) ONLY+=("$a") ;;
@@ -60,7 +63,12 @@ req() {   # req <cred 或空> <curl 參數…>  → 印出 http_code（000 = 連
 # 印出「種類|值」
 fingerprint() {   # fingerprint <cred> <url> [curl 參數…]
   local cred=$1 url=$2 v; shift 2
-  v=$(req "$cred" "$@" "$url/metrics" | awk '/^process_start_time_seconds /{printf "%.0f", $2; exit}')
+  # 啟動時間 + 服務種類與版本：同一次開機一起啟動的容器，啟動時間可能剛好同一秒
+  v=$(req "$cred" "$@" "$url/metrics" | awk '
+        /^process_start_time_seconds /{ t=sprintf("%.0f", $2) }
+        /^(loki|prometheus)_build_info\{/{ split($0,a,"{"); k=a[1]; sub(/_build_info/,"",k)
+          if (match($0,/[{,]version="[^"]*"/)) k=k" "substr($0,RSTART+10,RLENGTH-11) }   # 不要抓到 goversion
+        END{ if (t!="") print t (k!="" ? " " k : "") }')
   [ -n "$v" ] && { echo "start|$v"; return; }
   v=$(req "$cred" "$@" "$url/api/v1/status/runtimeinfo" | sed -n 's/.*"startTime":"\([^"]*\)".*/\1/p')
   [ -n "$v" ] && { echo "start|$v"; return; }
@@ -80,6 +88,18 @@ show_code() {     # show_code <code> <是否帶帳密>
     *) echo "${Y}$c${N}" ;;
   esac
 }
+
+ALL_NAMES=$(for l in "${SERVICES[@]}"; do echo "${l%% *}"; done)
+if $PICK; then
+  command -v fzf >/dev/null || { echo "--pick 需要 fzf" >&2; exit 2; }
+  mapfile -t ONLY < <(printf '%s\n' "${SERVICES[@]}" | awk '{printf "%-20s IP :%s   https://%s\n", $1, $2, $3}' \
+    | fzf -m --prompt="要測哪些> " --height=40% --reverse --header="Tab 勾選多個，Enter 確定（不勾 = 目前反白那個）" \
+    | awk '{print $1}')
+  [ ${#ONLY[@]} -gt 0 ] || exit 0
+fi
+for n in "${ONLY[@]}"; do
+  echo "$ALL_NAMES" | grep -qx "$n" || { echo "沒有這個服務：$n（可用：$(echo $ALL_NAMES)）" >&2; exit 2; }
+done
 
 if $LOCAL && ! docker inspect -f '{{.State.Running}}' dev-log-traefik 2>/dev/null | grep -q true; then
   echo "${R}--local 要在伺服器上執行${N}（這台機器上沒有在跑的 dev-log-traefik，127.0.0.1:443 不是 Traefik）" >&2
@@ -126,7 +146,7 @@ for line in "${SERVICES[@]}"; do
   if $AUTH; then
     var=$(auth_var "$name"); cred="${!var:-}"
     if [ -z "$cred" ]; then
-      read -r -p "  $name 帳號（Enter 略過）: " u </dev/tty || u=""
+      read -r -p "  $name 帳號（${Y}會顯示在畫面上${N}，Enter 略過）: " u </dev/tty || u=""
       if [ -n "$u" ]; then read -r -s -p "  $name 密碼: " p </dev/tty || p=""; echo; cred="$u:$p"; fi
     fi
     if [ -n "$cred" ]; then
