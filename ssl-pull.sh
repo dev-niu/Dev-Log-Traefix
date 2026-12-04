@@ -72,7 +72,8 @@ if [ -n "${ORDER_JSON:-}" ]; then
   cp "$ORDER_JSON" "$WORK_DIR/order.json"
   log "[1/6] 讀取本機 $ORDER_JSON（未連中央主機）"
 else
-  ssh -i "$CENTRAL_PULL_KEY" -o ConnectTimeout=10 -o BatchMode=yes "$CENTRAL_HOST_SSH" \
+  # -T：不要求終端機（否則互動執行時會多一行 PTY allocation request failed）
+  ssh -T -i "$CENTRAL_PULL_KEY" -o ConnectTimeout=10 -o BatchMode=yes "$CENTRAL_HOST_SSH" \
     > "$WORK_DIR/order.json" || fail "無法連線中央主機 $CENTRAL_HOST_SSH（金鑰 $CENTRAL_PULL_KEY）"
 fi
 jq -e '.certificatePem and .privateKeyPem' "$WORK_DIR/order.json" >/dev/null 2>&1 \
@@ -123,7 +124,8 @@ log "[4/6] 已安裝新憑證$([ "$HAVE_BACKUP" = true ] && echo "（舊檔備�
 
 # 只保留最近 KEEP_BACKUPS 份備份
 for f in fullchain privkey; do
-  ls -1t "$CERTS_DIR/$f.pem."* 2>/dev/null | tail -n +$((KEEP_BACKUPS + 1)) | while read -r old; do rm -f "$old"; done
+  # 第一次安裝時沒有任何備份：ls 找不到檔會回非 0，在 pipefail 下會讓整支腳本靜默結束，所以要 || true
+  { ls -1t "$CERTS_DIR/$f.pem."* 2>/dev/null || true; } | tail -n +$((KEEP_BACKUPS + 1)) | while read -r old; do rm -f "$old"; done
 done
 
 # [5/6] 讓 Traefik 重讀（重寫 dynamic/tls.yml → file provider 偵測變更 → 重新載入憑證內容）
