@@ -1,4 +1,5 @@
 .env
-data/acme.json
+# 主機上的執行期資料：acme.json、移除網域的備份、ssl-pull 鎖
+data/
 config/traefik/certs/*.pem
 config/traefik/certs/*.pem.*
