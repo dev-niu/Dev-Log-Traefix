@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>dev-log-traefik 架構設計圖</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=Inter:wght@400;600&family=Noto+Serif+TC:wght@600&family=Noto+Sans+TC:wght@400;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+/* 與 readme.html 同一套版型：白底、墨黑、紅色 = 本專案負責的元件、石板藍 = 憑證 / 控制面、灰 = 外部或他人負責 */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10191e);--ink:light-dark(#121212,#e8edf0);--mute:light-dark(#4a5560,#9fb0ba);--red:light-dark(#e3120b,#ff5a4f);--slate:light-dark(#2e6f8e,#6fb3d2);--pale:light-dark(#e3ecf0,#18262e);--rule:light-dark(#d4dde2,#2a3a44);--code:light-dark(#f4f7f9,#0b1216);--amber:light-dark(#a86400,#f0b04a)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 Inter,"Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:"Source Serif 4","Noto Serif TC",Georgia,serif;font-weight:600;letter-spacing:-.01em;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.1;margin:.3em 0 .35em}
+h2{font-size:clamp(24px,3vw,30px);line-height:1.2;margin:0 0 .5em;padding-top:18px;border-top:2px solid var(--ink)}
+h3{font-size:19px;margin:1.6em 0 .4em}
+p{max-width:76ch;margin:.5em 0}
+a{color:var(--slate)}
+.tab{display:inline-block;background:var(--red);color:#fff;font-weight:600;font-size:14px;padding:4px 12px}
+.lede{font-size:18px;max-width:74ch}
+.status{margin-top:14px;padding:12px 16px;background:var(--pale);border-left:4px solid var(--red);font-size:15px;max-width:86ch}
+.status.info{border-left-color:var(--slate)}
+.status.warn{border-left-color:var(--amber)}
+nav.scroll{display:flex;gap:6px 18px;flex-wrap:wrap;padding:12px calc(max((100vw - 1240px)/2,0px) + max(5vw,16px));border-block:1px solid var(--rule);font-size:15px}
+nav.scroll a{flex:none;text-decoration:none;color:var(--ink);padding:6px 0}
+nav.scroll a:hover,nav.scroll a:focus-visible{color:var(--red)}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;background:var(--bg);z-index:5}}
+code,pre{font:13.5px/1.5 "JetBrains Mono",ui-monospace,monospace}
+p code,li code,td code{background:var(--code);padding:1px 4px;overflow-wrap:anywhere}
+pre{margin:10px 0 18px;overflow-x:auto;background:var(--code);border:1px solid var(--rule);padding:14px 16px}
+.tw{overflow-x:auto;margin:12px 0 4px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--rule)}
+th{font-weight:600;border-bottom:2px solid var(--ink);white-space:nowrap}
+ul,ol{max-width:84ch}
+li{margin:.3em 0}
+footer{font-size:14px;color:var(--mute);border-top:1px solid var(--rule)}
+
+/* ---- 圖 ---- */
+figure{margin:18px 0 8px}
+.dia{overflow-x:auto;border:1px solid var(--rule);background:var(--bg);padding:8px}
+.dia svg{display:block;width:100%;min-width:900px;height:auto}
+figcaption{font-size:14px;color:var(--mute);margin-top:8px;max-width:100ch}
+.legend{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;color:var(--mute);margin:10px 0 0}
+.legend i{display:inline-block;width:14px;height:14px;vertical-align:-2px;margin-right:6px;border:2px solid}
+.lg-red{background:var(--red);border-color:var(--red)!important}
+.lg-slate{background:var(--pale);border-color:var(--slate)!important}
+.lg-grey{background:var(--code);border-color:var(--mute)!important;border-style:dashed!important}
+.lg-amber{background:transparent;border-color:var(--amber)!important}
+
+svg text{font-family:Inter,"Noto Sans TC",system-ui,sans-serif;fill:var(--ink)}
+svg .t{font-size:14px;font-weight:600}
+svg .s{font-size:12px;fill:var(--mute)}
+svg .m{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:11.5px;fill:var(--mute)}
+svg .w{fill:#fff}
+svg .ws{fill:#fff;opacity:.85;font-size:12px}
+svg .zone{fill:none;stroke:var(--rule);stroke-width:1.5;stroke-dasharray:6 5}
+svg .zl{font-size:12px;font-weight:600;fill:var(--mute);letter-spacing:.04em}
+svg .box{fill:var(--pale);stroke:var(--slate);stroke-width:1.5}
+svg .own{fill:var(--red);stroke:var(--red)}
+svg .ext{fill:var(--code);stroke:var(--mute);stroke-width:1.3;stroke-dasharray:5 4}
+svg .plain{fill:var(--bg);stroke:var(--ink);stroke-width:1.3}
+svg .warnbox{fill:none;stroke:var(--amber);stroke-width:2}
+svg .ln{fill:none;stroke:var(--ink);stroke-width:1.6}
+svg .lr{fill:none;stroke:var(--red);stroke-width:2}
+svg .ls{fill:none;stroke:var(--slate);stroke-width:1.6}
+svg .lg{fill:none;stroke:var(--mute);stroke-width:1.4;stroke-dasharray:5 4}
+svg .la{fill:none;stroke:var(--amber);stroke-width:1.6;stroke-dasharray:4 3}
+svg .tag{fill:var(--bg);stroke:var(--rule)}
+svg .num{fill:var(--ink)}
+svg .numt{fill:var(--bg);font-size:12px;font-weight:600}
+</style>
+</head>
+<body>
+
+<header class="band wrap">
+  <span class="tab">架構設計圖 · /opt/Dev-Log-Traefix</span>
+  <h1>dev-log-traefik：前置 Traefik 的完整架構</h1>
+  <p class="lede">這份文件用圖說明 <code>dev-log-traefik</code> 從封包進來到送達後端的每一段，以及設定、憑證、帳號、維運這幾條控制線怎麼接。操作步驟請看 <a href="readme.html">readme.html</a>，這裡只講「長什麼樣、為什麼這樣設計」。</p>
+  <div class="status info"><b>一句話：</b>主機 <code>203.145.203.92</code> 的 80 / 443 / 18090 只開給一個 Traefik 容器；它<b>不掛 docker.sock</b>，路由完全由 <code>config/traefik/dynamic/</code> 的檔案決定，依 Host / SNI 把流量經 <code>siem-edge</code>（172.30.0.0/24）網路分給五個後端。改檔即生效，不重啟。</div>
+</header>
+
+<nav class="scroll" aria-label="章節">
+  <a href="#topo">1 系統拓撲</a>
+  <a href="#inside">2 Traefik 內部</a>
+  <a href="#req">3 請求流程</a>
+  <a href="#ctrl">4 設定控制面</a>
+  <a href="#cert">5 憑證生命週期</a>
+  <a href="#dash">6 Dashboard 與帳號</a>
+  <a href="#sec">7 安全分層</a>
+  <a href="#ops">8 維運流程</a>
+  <a href="#files">9 檔案對照</a>
+  <a href="#todo">10 待辦與差異</a>
+</nav>
+
+<!-- ============================================================ 1 -->
+<section class="band wrap" id="topo">
+  <h2>1 系統拓撲</h2>
+  <p>外部用戶端（Promtail / Alloy / Grafana / 瀏覽器）用網域連入，經 WAF 回源到主機 443。Traefik 依網域轉給 <code>siem-edge</code> 上的後端容器。另有一條「IP 直連」舊路徑直接打各服務自己發佈的 port，不經 Traefik。</p>
+  <figure>
+    <div class="dia">
+<svg viewBox="0 0 1180 640" role="img" aria-labelledby="t1">
+  <title id="t1">系統拓撲：用戶端經 DNS 與 WAF 到主機上的 dev-log-traefik，再經 siem-edge 網路到五個後端</title>
+  <defs>
+    <marker id="aK" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="var(--ink)"/></marker>
+    <marker id="aR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="var(--red)"/></marker>
+    <marker id="aS" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="var(--slate)"/></marker>
+    <marker id="aG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="var(--mute)"/></marker>
+    <marker id="aA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="var(--amber)"/></marker>
+  </defs>
+
+  <!-- 外部區 -->
+  <rect class="zone" x="10" y="20" width="250" height="600" rx="6"/>
+  <text class="zl" x="24" y="42">網際網路 / 校園網路</text>
+
+  <rect class="ext" x="30" y="70" width="210" height="96" rx="4"/>
+  <text class="t" x="44" y="96">用戶端</text>
+  <text class="s" x="44" y="116">Promtail / Alloy / sFlow 收集器</text>
+  <text class="s" x="44" y="134">Grafana / Prometheus remote_write</text>
+  <text class="s" x="44" y="152">瀏覽器、維運人員</text>
+
+  <rect class="ext" x="30" y="214" width="210" height="64" rx="4"/>
+  <text class="t" x="44" y="240">DNS</text>
+  <text class="m" x="44" y="260">*.niu.edu.tw → 203.145.203.92</text>
+
+  <rect class="ext" x="30" y="326" width="210" height="80" rx="4"/>
+  <text class="t" x="44" y="352">WAF</text>
+  <text class="s" x="44" y="372">TLS 終結後再回源 443</text>
+  <text class="s" x="44" y="390">回源 IP 尚未確定（見 §10）</text>
+
+  <rect class="ext" x="30" y="468" width="210" height="72" rx="4"/>
+  <text class="t" x="44" y="494">中央憑證主機</text>
+  <text class="m" x="44" y="514">120.101.0.63（ssh）</text>
+  <text class="s" x="44" y="530">TWCA *.niu.edu.tw order.json</text>
+
+  <line class="ln" x1="135" y1="166" x2="135" y2="212" marker-end="url(#aK)"/>
+  <text class="s" x="142" y="194">查名稱</text>
+  <line class="ln" x1="135" y1="278" x2="135" y2="324" marker-end="url(#aK)"/>
+  <text class="s" x="142" y="306">HTTPS</text>
+
+  <!-- 主機 -->
+  <rect class="zone" x="300" y="20" width="870" height="600" rx="6" style="stroke:var(--ink);stroke-dasharray:none"/>
+  <text class="zl" x="316" y="42" style="fill:var(--ink)">主機 203.145.203.92（Ubuntu + Docker）</text>
+
+  <!-- 發佈 port -->
+  <rect class="tag" x="316" y="74" width="120" height="30" rx="3"/>
+  <text class="m" x="326" y="94" style="fill:var(--ink)">0.0.0.0:80</text>
+  <rect class="tag" x="316" y="114" width="120" height="30" rx="3" style="stroke:var(--red);stroke-width:2"/>
+  <text class="m" x="326" y="134" style="fill:var(--red);font-weight:600">0.0.0.0:443</text>
+  <rect class="tag" x="316" y="154" width="120" height="30" rx="3"/>
+  <text class="m" x="326" y="174" style="fill:var(--ink)">0.0.0.0:18090</text>
+  <rect class="tag" x="316" y="194" width="120" height="30" rx="3"/>
+  <text class="m" x="326" y="214" style="fill:var(--ink)">127.0.0.1:8090</text>
+
+  <path class="lr" d="M240,366 H280 V129 H314" marker-end="url(#aR)"/>
+  <text class="s" x="246" y="358" style="fill:var(--red)">回源</text>
+
+  <!-- traefik 容器 -->
+  <rect class="own" x="470" y="64" width="250" height="170" rx="4"/>
+  <text class="t w" x="486" y="90">dev-log-traefik</text>
+  <text class="ws" x="486" y="110">traefik v3.8.0 + apk upgrade</text>
+  <text class="ws" x="486" y="132">:80   web → 301 https</text>
+  <text class="ws" x="486" y="150">:443  websecure（TLS、Host 分流）</text>
+  <text class="ws" x="486" y="168">:18090 dashboard（IP 白名單+帳密）</text>
+  <text class="ws" x="486" y="186">:8080 traefik（API / ping，只綁本機）</text>
+  <text class="ws" x="486" y="212">file provider · 不掛 docker.sock</text>
+
+  <line class="ln" x1="436" y1="89" x2="468" y2="89" marker-end="url(#aK)"/>
+  <line class="lr" x1="436" y1="129" x2="468" y2="129" marker-end="url(#aR)"/>
+  <line class="ln" x1="436" y1="169" x2="468" y2="169" marker-end="url(#aK)"/>
+  <line class="ln" x1="436" y1="209" x2="468" y2="209" marker-end="url(#aK)"/>
+
+  <!-- 掛載 -->
+  <rect class="box" x="760" y="64" width="390" height="170" rx="4"/>
+  <text class="t" x="776" y="88">掛載（目錄掛載，不逐檔掛）</text>
+  <text class="m" x="776" y="112" style="fill:var(--ink)">./config/traefik/dynamic → /etc/traefik/dynamic:ro</text>
+  <text class="s" x="776" y="128">site-*.yml · tls.yml · dashboard*.yml（watch）</text>
+  <text class="m" x="776" y="154" style="fill:var(--ink)">./config/traefik/certs → /etc/traefik/certs:ro</text>
+  <text class="s" x="776" y="170">fullchain.pem · privkey.pem（TWCA 萬用憑證）</text>
+  <text class="m" x="776" y="196" style="fill:var(--ink)">./data → /data</text>
+  <text class="s" x="776" y="212">acme.json（Let's Encrypt，chmod 600）</text>
+  <line class="ls" x1="758" y1="150" x2="722" y2="150" marker-end="url(#aS)"/>
+
+  <!-- siem-edge -->
+  <rect x="316" y="276" width="834" height="40" rx="4" fill="var(--pale)" stroke="var(--slate)" stroke-width="1.5"/>
+  <text class="t" x="332" y="301" style="fill:var(--slate)">Docker 網路 siem-edge（external，172.30.0.0/24）</text>
+  <text class="s" x="760" y="301">Traefik 只能經這個網路看到後端</text>
+  <line class="lr" x1="595" y1="234" x2="595" y2="274" marker-end="url(#aR)"/>
+  <text class="s" x="604" y="258" style="fill:var(--red)">http://&lt;容器&gt;:&lt;port&gt;，passHostHeader</text>
+
+  <!-- 後端 -->
+  <g>
+    <rect class="plain" x="316" y="350" width="156" height="118" rx="4"/>
+    <text class="t" x="328" y="374">loki-net</text>
+    <text class="m" x="328" y="394">loki-nginx:80</text>
+    <text class="s" x="328" y="414">/opt/siem</text>
+    <text class="s" x="328" y="432">nginx → loki</text>
+    <text class="m" x="328" y="456">IP 直連 :3101</text>
+  </g>
+  <g>
+    <rect class="plain" x="485" y="350" width="156" height="118" rx="4"/>
+    <text class="t" x="497" y="374">loki-net-udp-sflow</text>
+    <text class="m" x="497" y="394">loki-nginx-net:80</text>
+    <text class="s" x="497" y="414">/opt/siem_services/loki_net</text>
+    <text class="s" x="497" y="432">nginx → loki</text>
+    <text class="m" x="497" y="456">IP 直連 :3102</text>
+  </g>
+  <g>
+    <rect class="plain" x="654" y="350" width="156" height="118" rx="4"/>
+    <text class="t" x="666" y="374">loki-sys</text>
+    <text class="m" x="666" y="394">loki-nginx-sys:80</text>
+    <text class="s" x="666" y="414">/opt/siem_services/loki_sys</text>
+    <text class="s" x="666" y="432">nginx → loki</text>
+    <text class="m" x="666" y="456">IP 直連 :3112</text>
+  </g>
+  <g>
+    <rect class="plain" x="823" y="350" width="156" height="118" rx="4"/>
+    <text class="t" x="835" y="374">prom-net</text>
+    <text class="m" x="835" y="394">prometheus:9090</text>
+    <text class="s" x="835" y="414">直接到 Prometheus</text>
+    <text class="s" x="835" y="432">（目前不經 nginx）</text>
+    <text class="m" x="835" y="456">IP 直連 :9090</text>
+  </g>
+  <g>
+    <rect class="plain" x="992" y="350" width="158" height="118" rx="4"/>
+    <text class="t" x="1004" y="374">prom-sys</text>
+    <text class="m" x="1004" y="394">prometheus_sys:9090</text>
+    <text class="s" x="1004" y="414">直接到 Prometheus</text>
+    <text class="s" x="1004" y="432">（目前不經 nginx）</text>
+    <text class="m" x="1004" y="456">IP 直連 :9091</text>
+  </g>
+  <line class="ls" x1="394" y1="316" x2="394" y2="348" marker-end="url(#aS)"/>
+  <line class="ls" x1="563" y1="316" x2="563" y2="348" marker-end="url(#aS)"/>
+  <line class="ls" x1="732" y1="316" x2="732" y2="348" marker-end="url(#aS)"/>
+  <line class="ls" x1="901" y1="316" x2="901" y2="348" marker-end="url(#aS)"/>
+  <line class="ls" x1="1071" y1="316" x2="1071" y2="348" marker-end="url(#aS)"/>
+
+  <!-- 舊路徑 -->
+  <path class="lg" d="M240,390 H290 V500 H1071 V470" marker-end="url(#aG)"/>
+  <text class="s" x="330" y="494">IP 直連舊路徑：http://203.145.203.92:&lt;port&gt;（不經 Traefik，用 scripts/test-endpoints.sh 比對）</text>
+
+  <!-- 管理 -->
+  <rect class="box" x="316" y="530" width="520" height="74" rx="4"/>
+  <text class="t" x="332" y="554">主機上的管理腳本（部署目錄擁有者執行）</text>
+  <text class="m" x="332" y="576" style="fill:var(--ink)">traefik.sh · traefik-site.sh · ssl-pull.sh（cron 03:17）</text>
+  <text class="m" x="332" y="594">install-packages.sh · scripts/attach-loki-backends.sh · scripts/test-endpoints.sh</text>
+  <path class="ls" d="M836,560 H1162 V150 H1152" marker-end="url(#aS)"/>
+  <text class="s" x="850" y="552">寫 dynamic/、certs/；呼叫 127.0.0.1:8090 API</text>
+  <path class="la" d="M240,504 H270 V620 H600 V606" marker-end="url(#aA)"/>
+  <text class="s" x="610" y="620" style="fill:var(--amber)">ssh 拉憑證（ssl-pull.sh）</text>
+</svg>
+    </div>
+    <div class="legend"><span><i class="lg-red"></i>本專案負責（dev-log-traefik）</span><span><i class="lg-slate"></i>內部網路 / 設定與控制</span><span><i class="lg-grey"></i>外部或他人負責</span><span><i class="lg-amber"></i>憑證拉取</span></div>
+    <figcaption>圖 1　後端容器名與 port 取自 <code>config/traefik/dynamic/site-*.yml</code>（實際生效的設定），IP 直連 port 取自 <code>scripts/test-endpoints.sh</code>。</figcaption>
+  </figure>
+</section>
+
+<!-- ============================================================ 2 -->
+<section class="band wrap" id="inside">
+  <h2>2 Traefik 內部：EntryPoint → Router → Middleware → Service</h2>
+  <p>靜態設定全部寫在 compose 的 <code>command:</code>（CLI 參數），這樣才能吃 <code>.env</code> 變數；動態設定（router / service / middleware / TLS）全部來自 file provider。四個 entrypoint 各有不同的角色與保護。</p>
+  <figure>
+    <div class="dia">
+<svg viewBox="0 0 1180 560" role="img" aria-labelledby="t2">
+  <title id="t2">Traefik 內部元件：四個 entrypoint、對應 router、middleware、service 與 TLS store</title>
+  <defs>
+    <marker id="bK" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--ink)"/></marker>
+    <marker id="bR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--red)"/></marker>
+    <marker id="bS" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--slate)"/></marker>
+  </defs>
+  <text class="zl" x="20" y="30">ENTRYPOINTS（靜態）</text>
+  <text class="zl" x="290" y="30">ROUTERS（dynamic/）</text>
+  <text class="zl" x="610" y="30">MIDDLEWARES</text>
+  <text class="zl" x="900" y="30">SERVICES</text>
+
+  <!-- web -->
+  <rect class="plain" x="20" y="50" width="230" height="74" rx="4"/>
+  <text class="t" x="34" y="74">web  :80</text>
+  <text class="s" x="34" y="94">entrypoint 轉址 → websecure (https)</text>
+  <text class="s" x="34" y="112">ACME HTTP-01 驗證優先處理</text>
+  <rect class="ext" x="290" y="50" width="280" height="74" rx="4"/>
+  <text class="t" x="304" y="74">（內建）redirect-to-websecure</text>
+  <text class="s" x="304" y="94">acme-http@internal</text>
+  <text class="s" x="304" y="112">/.well-known/acme-challenge/</text>
+  <line class="ln" x1="250" y1="87" x2="288" y2="87" marker-end="url(#bK)"/>
+
+  <!-- websecure -->
+  <rect class="own" x="20" y="150" width="230" height="200" rx="4"/>
+  <text class="t w" x="34" y="174">websecure  :443</text>
+  <text class="ws" x="34" y="196">http.tls = true</text>
+  <text class="ws" x="34" y="216">readTimeout 300s</text>
+  <text class="ws" x="34" y="234">writeTimeout 300s</text>
+  <text class="ws" x="34" y="252">idleTimeout 600s</text>
+  <text class="ws" x="34" y="276">forwardedHeaders.trustedIPs</text>
+  <text class="ws" x="34" y="294">= 0.0.0.0/0（暫時，見 §10）</text>
+  <text class="ws" x="34" y="320">aliasHeadersStrategy = delete</text>
+  <text class="ws" x="34" y="338">ulimit nofile 65535</text>
+
+  <rect class="box" x="290" y="150" width="280" height="200" rx="4"/>
+  <text class="t" x="304" y="174">每個網域一個 router</text>
+  <text class="s" x="304" y="192">rule: Host(`&lt;domain&gt;`) · tls: {}</text>
+  <text class="m" x="304" y="218" style="fill:var(--ink)">loki-net-niu-edu-tw</text>
+  <text class="m" x="304" y="238" style="fill:var(--ink)">loki-net-udp-sflow-niu-edu-tw</text>
+  <text class="m" x="304" y="258" style="fill:var(--ink)">loki-sys-niu-edu-tw</text>
+  <text class="m" x="304" y="278" style="fill:var(--ink)">prom-net-niu-edu-tw</text>
+  <text class="m" x="304" y="298" style="fill:var(--ink)">prom-sys-niu-edu-tw</text>
+  <text class="s" x="304" y="326">找不到 Host → 404</text>
+  <line class="lr" x1="250" y1="250" x2="288" y2="250" marker-end="url(#bR)"/>
+
+  <rect class="ext" x="610" y="150" width="250" height="200" rx="4"/>
+  <text class="t" x="624" y="174">（網域 router 不掛 middleware）</text>
+  <text class="s" x="624" y="198">驗證、限流、real_ip 都留給</text>
+  <text class="s" x="624" y="216">後端各自的 nginx 處理</text>
+  <text class="s" x="624" y="246">Traefik 只做：</text>
+  <text class="s" x="624" y="266">· TLS 終結與憑證選擇</text>
+  <text class="s" x="624" y="284">· 依 Host 分流</text>
+  <text class="s" x="624" y="302">· 補 X-Forwarded-* 標頭</text>
+  <text class="s" x="624" y="320">· 刪除別名標頭（X_Forwarded_For…）</text>
+  <line class="lr" x1="570" y1="250" x2="608" y2="250" marker-end="url(#bR)"/>
+
+  <rect class="box" x="900" y="150" width="260" height="200" rx="4"/>
+  <text class="t" x="914" y="174">loadBalancer（同名 service）</text>
+  <text class="s" x="914" y="192">passHostHeader: true</text>
+  <text class="m" x="914" y="218" style="fill:var(--ink)">http://loki-nginx:80</text>
+  <text class="m" x="914" y="238" style="fill:var(--ink)">http://loki-nginx-net:80</text>
+  <text class="m" x="914" y="258" style="fill:var(--ink)">http://loki-nginx-sys:80</text>
+  <text class="m" x="914" y="278" style="fill:var(--ink)">http://prometheus:9090</text>
+  <text class="m" x="914" y="298" style="fill:var(--ink)">http://prometheus_sys:9090</text>
+  <text class="s" x="914" y="320">serversTransport：keepalive 64/host</text>
+  <text class="s" x="914" y="338">dial 60s · 回應標頭 300s · idle 300s</text>
+  <line class="lr" x1="860" y1="250" x2="898" y2="250" marker-end="url(#bR)"/>
+
+  <!-- dashboard -->
+  <rect class="plain" x="20" y="376" width="230" height="74" rx="4"/>
+  <text class="t" x="34" y="400">dashboard  :18090</text>
+  <text class="s" x="34" y="420">http.tls = true（同一張萬用憑證）</text>
+  <text class="s" x="34" y="438">對外，需開主機防火牆</text>
+  <rect class="box" x="290" y="376" width="280" height="74" rx="4"/>
+  <text class="t" x="304" y="400">dashboard-public</text>
+  <text class="s" x="304" y="420">rule: PathPrefix(`/`)</text>
+  <text class="s" x="304" y="438">dashboard.yml</text>
+  <rect class="box" x="610" y="376" width="250" height="74" rx="4"/>
+  <text class="m" x="624" y="398" style="fill:var(--ink)">① dashboard-allow  ipAllowList</text>
+  <text class="m" x="624" y="414" style="fill:var(--ink)">② dashboard-ratelimit 20/100</text>
+  <text class="m" x="624" y="430" style="fill:var(--ink)">③ dashboard-auth  basicAuth</text>
+  <text class="m" x="624" y="446" style="fill:var(--ink)">④ dashboard-root  → /dashboard/</text>
+  <rect class="ext" x="900" y="376" width="260" height="74" rx="4"/>
+  <text class="t" x="914" y="400">api@internal</text>
+  <text class="s" x="914" y="420">Traefik Dashboard / API</text>
+  <line class="ln" x1="250" y1="413" x2="288" y2="413" marker-end="url(#bK)"/>
+  <line class="ln" x1="570" y1="413" x2="608" y2="413" marker-end="url(#bK)"/>
+  <line class="ln" x1="860" y1="413" x2="898" y2="413" marker-end="url(#bK)"/>
+
+  <!-- traefik internal -->
+  <rect class="plain" x="20" y="476" width="230" height="70" rx="4"/>
+  <text class="t" x="34" y="500">traefik  :8080</text>
+  <text class="s" x="34" y="520">api.insecure + ping</text>
+  <text class="s" x="34" y="536">只發佈到 127.0.0.1:8090</text>
+  <rect class="ext" x="290" y="476" width="870" height="70" rx="4"/>
+  <text class="t" x="304" y="500">內建 router：api@internal · dashboard@internal · ping@internal</text>
+  <text class="s" x="304" y="520">給腳本用（免密碼）：traefik-site.sh 新增網域後查 router 是否 enabled；healthcheck 用 traefik healthcheck --ping</text>
+  <text class="s" x="304" y="536">遠端看請 ssh -L 8090:127.0.0.1:8090</text>
+  <line class="ln" x1="250" y1="511" x2="288" y2="511" marker-end="url(#bK)"/>
+</svg>
+    </div>
+    <figcaption>圖 2　TLS：<code>tls.yml</code> 設定 TLS 1.2 以上，預設憑證（SNI 不符或沒帶 SNI 時）= TWCA 萬用憑證，取代 Traefik 內建自簽憑證。只有 site 檔寫 <code>certResolver: letsencrypt</code> 的網域才會向 Let's Encrypt 申請，目前五個網域都是 <code>file</code> 模式。</figcaption>
+  </figure>
+</section>
+
+<!-- ============================================================ 3 -->
+<section class="band wrap" id="req">
+  <h2>3 一個請求的完整流程</h2>
+  <p>以 Promtail 推 log 到 <code>https://loki-net.niu.edu.tw/loki/api/v1/push</code> 為例。</p>
+  <figure>
+    <div class="dia">
+<svg viewBox="0 0 1180 600" role="img" aria-labelledby="t3">
+  <title id="t3">請求時序圖：用戶端、WAF、Traefik、nginx、Loki 之間的往返</title>
+  <defs>
+    <marker id="cK" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--ink)"/></marker>
+    <marker id="cR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--red)"/></marker>
+    <marker id="cG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--mute)"/></marker>
+  </defs>
+  <!-- lifelines -->
+  <rect class="ext" x="40" y="20" width="160" height="44" rx="4"/><text class="t" x="58" y="47">Promtail</text>
+  <rect class="ext" x="280" y="20" width="160" height="44" rx="4"/><text class="t" x="298" y="47">WAF</text>
+  <rect class="own" x="520" y="20" width="180" height="44" rx="4"/><text class="t w" x="536" y="47">dev-log-traefik</text>
+  <rect class="plain" x="780" y="20" width="160" height="44" rx="4"/><text class="t" x="798" y="47">loki-nginx</text>
+  <rect class="plain" x="1000" y="20" width="150" height="44" rx="4"/><text class="t" x="1018" y="47">loki</text>
+  <line x1="120" y1="64" x2="120" y2="580" stroke="var(--rule)" stroke-width="2"/>
+  <line x1="360" y1="64" x2="360" y2="580" stroke="var(--rule)" stroke-width="2"/>
+  <line x1="610" y1="64" x2="610" y2="580" stroke="var(--red)" stroke-width="2" opacity=".4"/>
+  <line x1="860" y1="64" x2="860" y2="580" stroke="var(--rule)" stroke-width="2"/>
+  <line x1="1075" y1="64" x2="1075" y2="580" stroke="var(--rule)" stroke-width="2"/>
+
+  <g>
+    <line class="ln" x1="120" y1="100" x2="358" y2="100" marker-end="url(#cK)"/>
+    <text class="s" x="130" y="92">① TLS（SNI=loki-net.niu.edu.tw）+ POST /push</text>
+    <line class="lr" x1="360" y1="150" x2="608" y2="150" marker-end="url(#cR)"/>
+    <text class="s" x="370" y="142">② 回源 :443，新的 TLS 連線，SNI 同網域</text>
+
+    <rect x="620" y="170" width="260" height="128" fill="var(--pale)" stroke="var(--red)"/>
+    <text class="t" x="632" y="192" style="font-size:13px">③ Traefik 處理</text>
+    <text class="s" x="632" y="212">a. 依 SNI 選憑證（*.niu.edu.tw）</text>
+    <text class="s" x="632" y="230">b. 刪除別名標頭（X_Forwarded_For…）</text>
+    <text class="s" x="632" y="248">c. 補 X-Forwarded-For / -Proto / -Host</text>
+    <text class="s" x="632" y="266">d. Host(`loki-net…`) → router</text>
+    <text class="s" x="632" y="284">e. keepalive 池取連線</text>
+
+    <line class="lr" x1="610" y1="320" x2="858" y2="320" marker-end="url(#cR)"/>
+    <text class="s" x="620" y="312">④ http://loki-nginx:80，Host 原樣保留（siem-edge）</text>
+
+    <rect x="870" y="336" width="190" height="72" fill="var(--code)" stroke="var(--mute)" stroke-dasharray="5 4"/>
+    <text class="s" x="880" y="356">⑤ nginx：信任 172.30.0.0/24</text>
+    <text class="s" x="880" y="374">的 XFF → real_ip，log 記</text>
+    <text class="s" x="880" y="392">真實來源；basic auth</text>
+
+    <line class="ln" x1="860" y1="430" x2="1073" y2="430" marker-end="url(#cK)"/>
+    <text class="s" x="870" y="422">⑥ proxy_pass loki:3100（default 網路）</text>
+
+    <line class="lg" x1="1075" y1="470" x2="862" y2="470" marker-end="url(#cG)"/>
+    <text class="s" x="900" y="462">204 No Content</text>
+    <line class="lg" x1="860" y1="500" x2="612" y2="500" marker-end="url(#cG)"/>
+    <line class="lg" x1="610" y1="530" x2="362" y2="530" marker-end="url(#cG)"/>
+    <text class="s" x="380" y="522">access log（CLF：router 名稱、實際後端 URL）</text>
+    <line class="lg" x1="360" y1="560" x2="122" y2="560" marker-end="url(#cG)"/>
+  </g>
+</svg>
+    </div>
+    <figcaption>圖 3　逾時預算：入口讀寫 300 s、閒置 600 s；對後端撥接 60 s、等回應標頭 300 s。這是為了 Loki 大批次 push 與長查詢——v3 預設 readTimeout 60 s 會把它們切斷。後端短暫重啟（例如 attach-loki-backends.sh 重建 nginx 1~3 秒）期間 Traefik 回 502，用戶端會重送。</figcaption>
+  </figure>
+</section>
+
+<!-- ============================================================ 4 -->
+<section class="band wrap" id="ctrl">
+  <h2>4 設定控制面：檔案即設定</h2>
+  <p>沒有 docker.sock、沒有 label：Traefik 只看 <code>dynamic/</code>。所有改動都由腳本「先寫暫存檔 → 驗證 → 原子 rename」，Traefik 偵測到變更立即套用，不重啟、不中斷既有連線。</p>
+  <figure>
+    <div class="dia">
+<svg viewBox="0 0 1180 470" role="img" aria-labelledby="t4">
+  <title id="t4">設定控制面：traefik-site.sh add 的六關檢查，寫入 dynamic 目錄後 Traefik file provider 即時載入</title>
+  <defs>
+    <marker id="dK" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--ink)"/></marker>
+    <marker id="dS" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--slate)"/></marker>
+    <marker id="dR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--red)"/></marker>
+  </defs>
+  <rect class="plain" x="20" y="30" width="200" height="74" rx="4"/>
+  <text class="t" x="34" y="56">維運人員</text>
+  <text class="m" x="34" y="78">./traefik-site.sh add</text>
+  <text class="m" x="34" y="94">&lt;domain&gt; &lt;host:port&gt;</text>
+  <line class="ln" x1="220" y1="67" x2="258" y2="67" marker-end="url(#dK)"/>
+
+  <!-- 6 gates -->
+  <g font-size="12">
+    <rect class="box" x="260" y="30" width="140" height="74" rx="4"/><text class="t" x="272" y="54">1 網域格式</text><text class="s" x="272" y="74">FQDN 檢查</text>
+    <rect class="box" x="414" y="30" width="140" height="74" rx="4"/><text class="t" x="426" y="54">2 憑證涵蓋</text><text class="s" x="426" y="74">openssl -checkhost</text><text class="s" x="426" y="90">（file 模式）</text>
+    <rect class="box" x="568" y="30" width="140" height="74" rx="4"/><text class="t" x="580" y="54">3 後端格式</text><text class="s" x="580" y="74">容器名或 IP + port</text>
+    <rect class="box" x="722" y="30" width="140" height="74" rx="4"/><text class="t" x="734" y="54">4 實際連線</text><text class="s" x="734" y="74">從 siem-edge 內</text><text class="s" x="734" y="90">連後端</text>
+    <rect class="box" x="876" y="30" width="140" height="74" rx="4"/><text class="t" x="888" y="54">5 原子寫入</text><text class="s" x="888" y="74">暫存檔 → mv</text>
+    <rect class="box" x="1030" y="30" width="130" height="74" rx="4"/><text class="t" x="1042" y="54">6 API 確認</text><text class="s" x="1042" y="74">router enabled</text><text class="s" x="1042" y="90">→ test</text>
+  </g>
+  <line class="ls" x1="400" y1="67" x2="412" y2="67" marker-end="url(#dS)"/>
+  <line class="ls" x1="554" y1="67" x2="566" y2="67" marker-end="url(#dS)"/>
+  <line class="ls" x1="708" y1="67" x2="720" y2="67" marker-end="url(#dS)"/>
+  <line class="ls" x1="862" y1="67" x2="874" y2="67" marker-end="url(#dS)"/>
+  <line class="ls" x1="1016" y1="67" x2="1028" y2="67" marker-end="url(#dS)"/>
+  <text class="s" x="260" y="126">任一關失敗就停，線上設定不動；第 6 關失敗自動還原</text>
+
+  <!-- dynamic dir -->
+  <rect class="box" x="260" y="160" width="420" height="200" rx="4"/>
+  <text class="t" x="276" y="186">config/traefik/dynamic/（Traefik 監看）</text>
+  <text class="m" x="276" y="212" style="fill:var(--ink)">site-&lt;domain&gt;.yml   × 5    ← traefik-site.sh add</text>
+  <text class="m" x="276" y="234" style="fill:var(--ink)">tls.yml                    ← traefik-site.sh cert *</text>
+  <text class="m" x="276" y="256" style="fill:var(--ink)">dashboard.yml              ← 手動（IP 白名單）</text>
+  <text class="m" x="276" y="278" style="fill:var(--ink)">dashboard-auth.yml         ← traefik.sh user *</text>
+  <text class="s" x="276" y="306">.yml / .yaml 以外的暫存檔不會被讀到</text>
+  <text class="s" x="276" y="324">site 檔頭記錄 domain、backend、tls、更新時間與操作者</text>
+  <text class="s" x="276" y="342">手動改 site 檔會在下次 add 時被覆蓋</text>
+  <line class="ls" x1="945" y1="104" x2="945" y2="140" />
+  <path class="ls" d="M945,140 H470 V158" marker-end="url(#dS)"/>
+
+  <rect class="own" x="740" y="190" width="220" height="140" rx="4"/>
+  <text class="t w" x="756" y="216">Traefik file provider</text>
+  <text class="ws" x="756" y="240">providers.file.watch=true</text>
+  <text class="ws" x="756" y="262">變更 → 重建路由表</text>
+  <text class="ws" x="756" y="284">不重啟、不斷線</text>
+  <text class="ws" x="756" y="306">掛整個目錄（避開 inode 綁定）</text>
+  <line class="lr" x1="680" y1="260" x2="738" y2="260" marker-end="url(#dR)"/>
+
+  <rect class="plain" x="1000" y="190" width="160" height="140" rx="4"/>
+  <text class="t" x="1014" y="216">API :8080</text>
+  <text class="s" x="1014" y="238">127.0.0.1:8090</text>
+  <text class="s" x="1014" y="262">/api/http/routers</text>
+  <text class="s" x="1014" y="282">回報 enabled /</text>
+  <text class="s" x="1014" y="300">error 給腳本</text>
+  <line class="ln" x1="960" y1="260" x2="998" y2="260" marker-end="url(#dK)"/>
+  <path class="ls" d="M1080,190 V120" marker-end="url(#dS)"/>
+
+  <rect class="ext" x="20" y="160" width="200" height="200" rx="4"/>
+  <text class="t" x="34" y="186">其他寫入者</text>
+  <text class="s" x="34" y="210">traefik-site.sh remove</text>
+  <text class="s" x="34" y="228">（備份到 data/ 再刪）</text>
+  <text class="s" x="34" y="256">ssl-pull.sh</text>
+  <text class="s" x="34" y="274">→ cert touch 重寫 tls.yml</text>
+  <text class="s" x="34" y="302">traefik.sh user add/passwd/del</text>
+  <text class="s" x="34" y="320">→ 重產 dashboard-auth.yml</text>
+  <line class="ln" x1="220" y1="260" x2="258" y2="260" marker-end="url(#dK)"/>
+
+  <rect x="20" y="390" width="1140" height="60" fill="var(--code)" stroke="var(--rule)"/>
+  <text class="t" x="34" y="414">靜態設定（要重建容器才生效）</text>
+  <text class="s" x="34" y="434">docker-compose.yml 的 command: 與 .env（TRAEFIK_VERSION、port、LOG_LEVEL、ACME_*、EDGE_NET）→ ./traefik.sh restart / update</text>
+</svg>
+    </div>
+  </figure>
+</section>
+
+<!-- ============================================================ 5 -->
+<section class="band wrap" id="cert">
+  <h2>5 憑證生命週期</h2>
+  <p>主要用 TWCA <code>*.niu.edu.tw</code> 萬用憑證，由中央主機統一續約、各台每天自己拉。Traefik 沒有 <code>nginx -t</code>，所以 <code>ssl-pull.sh</code> 在套用前把能驗的都驗完，套用後再逐網域以 SNI 確認新序號，全部不符就自動還原。</p>
+  <figure>
+    <div class="dia">
+<svg viewBox="0 0 1180 400" role="img" aria-labelledby="t5">
+  <title id="t5">ssl-pull.sh 六步驟：拉取、比對序號、驗證、備份安裝、重寫 tls.yml、SNI 驗證或還原</title>
+  <defs>
+    <marker id="eS" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--slate)"/></marker>
+    <marker id="eG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--mute)"/></marker>
+    <marker id="eA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--amber)"/></marker>
+  </defs>
+  <rect class="ext" x="20" y="40" width="150" height="90" rx="4"/>
+  <text class="t" x="34" y="64">cron 03:17</text>
+  <text class="m" x="34" y="86">ssl-pull.sh</text>
+  <text class="m" x="34" y="102">--apply</text>
+  <text class="s" x="34" y="120">部署目錄擁有者</text>
+  <line class="ls" x1="170" y1="85" x2="196" y2="85" marker-end="url(#eS)"/>
+
+  <g>
+    <rect class="box" x="198" y="40" width="148" height="90" rx="4"/>
+    <text class="t" x="210" y="64">1 拉取</text><text class="s" x="210" y="84">ssh devai@120.101.0.63</text><text class="s" x="210" y="102">key ~/.ssh/twca_pull</text><text class="s" x="210" y="120">order.json</text>
+    <rect class="box" x="362" y="40" width="148" height="90" rx="4"/>
+    <text class="t" x="374" y="64">2 比對序號</text><text class="s" x="374" y="84">vs certs/fullchain.pem</text><text class="s" x="374" y="102">相同 → 結束</text>
+    <rect class="box" x="526" y="40" width="148" height="90" rx="4"/>
+    <text class="t" x="538" y="64">3 驗證</text><text class="s" x="538" y="84">私鑰配對 · 未過期</text><text class="s" x="538" y="102">有中繼鏈</text><text class="s" x="538" y="120">涵蓋 5 個網域</text>
+    <rect class="box" x="690" y="40" width="148" height="90" rx="4"/>
+    <text class="t" x="702" y="64">4 備份 → 安裝</text><text class="s" x="702" y="84">保留 10 份舊檔</text>
+    <rect class="box" x="854" y="40" width="148" height="90" rx="4"/>
+    <text class="t" x="866" y="64">5 重讀</text><text class="s" x="866" y="84">cert touch</text><text class="s" x="866" y="102">重寫 tls.yml 時間戳</text><text class="s" x="866" y="120">Traefik 熱載入</text>
+    <rect class="own" x="1018" y="40" width="142" height="90" rx="4"/>
+    <text class="t w" x="1030" y="64">6 SNI 驗證</text><text class="ws" x="1030" y="84">127.0.0.1:443</text><text class="ws" x="1030" y="102">每個網域都回</text><text class="ws" x="1030" y="120">新序號？</text>
+  </g>
+  <line class="ls" x1="346" y1="85" x2="360" y2="85" marker-end="url(#eS)"/>
+  <line class="ls" x1="510" y1="85" x2="524" y2="85" marker-end="url(#eS)"/>
+  <line class="ls" x1="674" y1="85" x2="688" y2="85" marker-end="url(#eS)"/>
+  <line class="ls" x1="838" y1="85" x2="852" y2="85" marker-end="url(#eS)"/>
+  <line class="ls" x1="1002" y1="85" x2="1016" y2="85" marker-end="url(#eS)"/>
+
+  <path class="lg" d="M600,130 V170 H600" />
+  <text class="s" x="540" y="166">任一項不過 → 不動線上檔</text>
+  <path class="la" d="M1089,130 V200 H764 V132" marker-end="url(#eA)"/>
+  <text class="s" x="800" y="194" style="fill:var(--amber)">全部不符 → 自動還原備份</text>
+
+  <!-- alternative modes -->
+  <rect class="plain" x="20" y="240" width="360" height="140" rx="4"/>
+  <text class="t" x="34" y="264">file 模式（目前五個網域）</text>
+  <text class="s" x="34" y="286">TWCA *.niu.edu.tw，前面有 WAF 時用這個</text>
+  <text class="s" x="34" y="306">手動：traefik-site.sh cert install &lt;fullchain&gt; &lt;key&gt;</text>
+  <text class="s" x="34" y="326">換檔後：traefik-site.sh cert reload</text>
+  <text class="s" x="34" y="346">也是預設憑證（SNI 不符時用）</text>
+  <rect class="plain" x="400" y="240" width="360" height="140" rx="4"/>
+  <text class="t" x="414" y="264">letsencrypt 模式（選用）</text>
+  <text class="s" x="414" y="286">site 檔加 certResolver: letsencrypt</text>
+  <text class="s" x="414" y="306">HTTP-01，外部要能經 :80 連到本機</text>
+  <text class="s" x="414" y="326">存在 data/acme.json（600）</text>
+  <text class="s" x="414" y="346">測試期先用 staging CA 避免速率限制</text>
+  <rect class="plain" x="780" y="240" width="380" height="140" rx="4"/>
+  <text class="t" x="794" y="264">selfsign（只限本機開發）</text>
+  <text class="s" x="794" y="286">traefik-site.sh cert selfsign</text>
+  <text class="s" x="794" y="306">產生自簽 *.niu.edu.tw</text>
+  <text class="s" x="794" y="334">檢查：traefik-site.sh cert</text>
+  <text class="s" x="794" y="354">（顯示到期日與涵蓋網域）</text>
+</svg>
+    </div>
+  </figure>
+</section>
+
+<!-- ============================================================ 6 -->
+<section class="band wrap" id="dash">
+  <h2>6 Dashboard 與帳號</h2>
+  <div class="tw"><table>
+    <thead><tr><th>入口</th><th>位址</th><th>保護</th><th>用途</th></tr></thead>
+    <tbody>
+      <tr><td>本機 API</td><td><code>127.0.0.1:8090</code> → 容器 :8080</td><td>只綁 loopback，免密碼</td><td>腳本查 router 狀態、healthcheck；遠端用 <code>ssh -L 8090:127.0.0.1:8090</code></td></tr>
+      <tr><td>對外 Dashboard</td><td><code>https://&lt;主機&gt;:18090/dashboard/</code></td><td>① 來源 IP 白名單（看 TCP 來源，不採信 XFF）② 每 IP 20 req/s、burst 100 ③ basicAuth（bcrypt cost 12）</td><td>不在白名單直接 403，連密碼框都看不到</td></tr>
+    </tbody>
+  </table></div>
+  <figure>
+    <div class="dia">
+<svg viewBox="0 0 1180 200" role="img" aria-labelledby="t6">
+  <title id="t6">帳號管理：htpasswd 產生 dashboard-auth.yml，沒有帳號時檔案不存在，router 預設拒絕</title>
+  <defs><marker id="fS" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--slate)"/></marker></defs>
+  <rect class="plain" x="20" y="40" width="220" height="90" rx="4"/>
+  <text class="t" x="34" y="66">./traefik.sh user</text>
+  <text class="m" x="34" y="88">add | passwd | del | list</text>
+  <text class="s" x="34" y="110">密碼經 stdin（htpasswd -i）</text>
+  <rect class="box" x="290" y="40" width="270" height="90" rx="4"/>
+  <text class="t" x="304" y="66">auth/dashboard.htpasswd</text>
+  <text class="s" x="304" y="88">bcrypt，不進 git</text>
+  <text class="s" x="304" y="108">帳號名 [A-Za-z0-9._-]{1,32}</text>
+  <rect class="box" x="610" y="40" width="270" height="90" rx="4"/>
+  <text class="t" x="624" y="66">dynamic/dashboard-auth.yml</text>
+  <text class="s" x="624" y="88">middleware dashboard-auth（users 內嵌）</text>
+  <text class="s" x="624" y="108">內容變 → 即時重讀（不用 usersFile）</text>
+  <rect class="own" x="930" y="40" width="230" height="90" rx="4"/>
+  <text class="t w" x="944" y="66">router dashboard-public</text>
+  <text class="ws" x="944" y="88">0 個帳號 → 檔案刪除 →</text>
+  <text class="ws" x="944" y="108">引用不到 middleware → 不生效</text>
+  <line class="ls" x1="240" y1="85" x2="288" y2="85" marker-end="url(#fS)"/>
+  <line class="ls" x1="560" y1="85" x2="608" y2="85" marker-end="url(#fS)"/>
+  <line class="ls" x1="880" y1="85" x2="928" y2="85" marker-end="url(#fS)"/>
+  <text class="s" x="20" y="172">設計重點：預設拒絕（fail-closed）——設定不完整時 Dashboard 打不開，而不是變成免密碼。</text>
+</svg>
+    </div>
+  </figure>
+</section>
+
+<!-- ============================================================ 7 -->
+<section class="band wrap" id="sec">
+  <h2>7 安全分層</h2>
+  <div class="tw"><table>
+    <thead><tr><th>層</th><th>措施</th><th>防的是什麼</th></tr></thead>
+    <tbody>
+      <tr><td>主機權限</td><td>不掛 <code>docker.sock</code>；dynamic / certs 唯讀掛載</td><td>proxy 被打穿也拿不到主機 Docker 權限、改不了自己的路由與憑證</td></tr>
+      <tr><td>映像檔</td><td>官方 traefik 固定 patch 版 + <code>apk upgrade</code>；<code>./traefik.sh cve [--scan]</code> 查 GitHub 安全公告、Trivy 掃 tar 匯出（不給掃描器 docker.sock）</td><td>兩次發版之間 Alpine 基底（openssl、busybox、zlib）的 CVE</td></tr>
+      <tr><td>主機工具</td><td><code>install-packages.sh</code>：fzf 0.75.0、jq 1.8.2 從官方 release 安裝並比對寫死的 SHA-256</td><td>發行版套件庫的舊版漏洞、下載被竄改</td></tr>
+      <tr><td>TLS</td><td>最低 TLS 1.2；預設憑證 = 萬用憑證（不露出 Traefik 自簽）</td><td>舊協定降級；掃描器看到預設自簽憑證</td></tr>
+      <tr><td>標頭</td><td><code>aliasHeadersStrategy=delete</code></td><td>用 <code>X_Forwarded_For</code> / <code>X.Real.IP</code> 這類別名繞過、偽造後端 nginx 讀到的轉送標頭</td></tr>
+      <tr><td>來源 IP</td><td>後端 nginx 只信任 siem-edge（172.30.0.0/24）送來的 XFF</td><td>外部直接連 nginx 時偽造來源 IP</td></tr>
+      <tr><td>Dashboard</td><td>IP 白名單 → 限流 → bcrypt 帳密，fail-closed</td><td>暴力猜密碼、未授權存取</td></tr>
+      <tr><td>機密</td><td><code>.gitignore</code> 排除 .env、data/、*.pem、htpasswd、dashboard-auth.yml</td><td>憑證私鑰與密碼進版控</td></tr>
+      <tr><td>可用性</td><td>healthcheck 30 s、<code>restart: always</code>、log 50 MB × 5 輪替、nofile 65535</td><td>容器卡死、磁碟被 log 塞滿、大量連線耗盡 fd</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- ============================================================ 8 -->
+<section class="band wrap" id="ops">
+  <h2>8 維運流程</h2>
+  <figure>
+    <div class="dia">
+<svg viewBox="0 0 1180 300" role="img" aria-labelledby="t8">
+  <title id="t8">維運生命週期：安裝工具、init、start、接上後端、新增網域、測試、日常與升級</title>
+  <defs><marker id="gK" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--ink)"/></marker></defs>
+  <g>
+    <rect class="plain" x="20" y="30" width="150" height="110" rx="4"/>
+    <text class="t" x="32" y="54">① 裝工具</text><text class="m" x="32" y="76">install-</text><text class="m" x="32" y="92">packages.sh</text><text class="s" x="32" y="114">fzf jq curl openssl</text><text class="s" x="32" y="130">htpasswd…</text>
+    <rect class="plain" x="186" y="30" width="150" height="110" rx="4"/>
+    <text class="t" x="198" y="54">② init</text><text class="m" x="198" y="76">traefik-site.sh</text><text class="m" x="198" y="92">init</text><text class="s" x="198" y="114">建 siem-edge、.env、</text><text class="s" x="198" y="130">acme.json、查憑證</text>
+    <rect class="own" x="352" y="30" width="150" height="110" rx="4"/>
+    <text class="t w" x="364" y="54">③ start</text><text class="m w" x="364" y="76" style="fill:#fff">traefik.sh start</text><text class="ws" x="364" y="100">檢查 docker、網路、</text><text class="ws" x="364" y="116">port 佔用、憑證</text><text class="ws" x="364" y="132">→ up -d → 等 healthy</text>
+    <rect class="plain" x="518" y="30" width="150" height="110" rx="4"/>
+    <text class="t" x="530" y="54">④ 接後端</text><text class="m" x="530" y="76">attach-loki-</text><text class="m" x="530" y="92">backends.sh</text><text class="s" x="530" y="114">3 個 nginx 加入</text><text class="s" x="530" y="130">siem-edge（一次性）</text>
+    <rect class="plain" x="684" y="30" width="150" height="110" rx="4"/>
+    <text class="t" x="696" y="54">⑤ 新增網域</text><text class="m" x="696" y="76">traefik-site.sh</text><text class="m" x="696" y="92">add</text><text class="s" x="696" y="114">六關檢查</text><text class="s" x="696" y="130">（見 §4）</text>
+    <rect class="plain" x="850" y="30" width="150" height="110" rx="4"/>
+    <text class="t" x="862" y="54">⑥ 測試</text><text class="m" x="862" y="76">test-endpoints.sh</text><text class="s" x="862" y="100">IP 直連 vs 網域</text><text class="s" x="862" y="116">--local 繞過 WAF</text><text class="s" x="862" y="132">--auth 比對後端</text>
+    <rect class="box" x="1016" y="30" width="144" height="110" rx="4"/>
+    <text class="t" x="1028" y="54">⑦ 切換</text><text class="s" x="1028" y="76">與 dev-mon-nginx-</text><text class="s" x="1028" y="92">proxy 並存時先用</text><text class="s" x="1028" y="108">HTTPS_PORT=8443，</text><text class="s" x="1028" y="124">正式改回 443</text>
+  </g>
+  <line class="ln" x1="170" y1="85" x2="184" y2="85" marker-end="url(#gK)"/>
+  <line class="ln" x1="336" y1="85" x2="350" y2="85" marker-end="url(#gK)"/>
+  <line class="ln" x1="502" y1="85" x2="516" y2="85" marker-end="url(#gK)"/>
+  <line class="ln" x1="668" y1="85" x2="682" y2="85" marker-end="url(#gK)"/>
+  <line class="ln" x1="834" y1="85" x2="848" y2="85" marker-end="url(#gK)"/>
+  <line class="ln" x1="1000" y1="85" x2="1014" y2="85" marker-end="url(#gK)"/>
+
+  <rect x="20" y="170" width="1140" height="110" fill="var(--pale)" stroke="var(--slate)"/>
+  <text class="t" x="36" y="196" style="fill:var(--slate)">日常（./traefik.sh 選單）</text>
+  <text class="s" x="36" y="220">status · logs · access · errors（24h 內 ERR/WRN）· dashboard · user · sites · shell · check · stop · restart</text>
+  <text class="t" x="36" y="252" style="fill:var(--slate)">升級</text>
+  <text class="s" x="120" y="252">./traefik.sh cve &lt;新版本&gt;（查官方公告）→ 改 .env TRAEFIK_VERSION → ./traefik.sh update（重建映像 + apk upgrade）→ cve --scan</text>
+  <text class="s" x="36" y="272">每日：cron 03:17 ssl-pull.sh --apply（§5）</text>
+</svg>
+    </div>
+  </figure>
+</section>
+
+<!-- ============================================================ 9 -->
+<section class="band wrap" id="files">
+  <h2>9 檔案對照</h2>
+<pre>/opt/Dev-Log-Traefix
+├── docker-compose.yml          靜態設定（CLI 參數）、port、掛載、healthcheck
+├── Dockerfile                  FROM traefik:${TRAEFIK_VERSION} + apk upgrade
+├── .env / .env.example         版本、port、LOG_LEVEL、ACME_*、EDGE_NET          （.env 不進 git）
+├── traefik.sh                  啟停 / 狀態 / log / cve / update / Dashboard 帳號
+├── traefik-site.sh             init / add / remove / list / test / cert *
+├── ssl-pull.sh                 每日拉 TWCA 憑證、驗證、套用、SNI 確認、還原
+├── install-packages.sh         主機工具（fzf、jq 固定版 + SHA-256）
+├── scripts/
+│   ├── attach-loki-backends.sh 三個 loki nginx 接上 siem-edge（一次性，可還原）
+│   └── test-endpoints.sh       IP 直連 vs 網域入口比對
+├── data/acme.json              Let's Encrypt 憑證（600，不進 git）
+├── config/traefik/
+│   ├── certs/                  fullchain.pem · privkey.pem（不進 git）
+│   ├── auth/                   dashboard.htpasswd（不進 git）
+│   └── dynamic/                ← Traefik 監看
+│       ├── tls.yml
+│       ├── dashboard.yml
+│       ├── dashboard-auth.yml  （產生，不進 git）
+│       └── site-&lt;domain&gt;.yml × 5
+├── readme.html                 使用說明書
+└── architecture.html           本文件</pre>
+  <h3>網域對照（實際生效設定）</h3>
+  <div class="tw"><table>
+    <thead><tr><th>網域</th><th>Traefik 後端</th><th>IP 直連</th><th>健康檢查</th><th>憑證</th></tr></thead>
+    <tbody>
+      <tr><td><code>loki-net.niu.edu.tw</code></td><td><code>loki-nginx:80</code></td><td>:3101</td><td><code>/ready</code></td><td>file</td></tr>
+      <tr><td><code>loki-net-udp-sflow.niu.edu.tw</code></td><td><code>loki-nginx-net:80</code></td><td>:3102</td><td><code>/ready</code></td><td>file</td></tr>
+      <tr><td><code>loki-sys.niu.edu.tw</code></td><td><code>loki-nginx-sys:80</code></td><td>:3112</td><td><code>/ready</code></td><td>file</td></tr>
+      <tr><td><code>prom-net.niu.edu.tw</code></td><td><code>prometheus:9090</code></td><td>:9090</td><td><code>/-/ready</code></td><td>file</td></tr>
+      <tr><td><code>prom-sys.niu.edu.tw</code></td><td><code>prometheus_sys:9090</code></td><td>:9091</td><td><code>/-/ready</code></td><td>file</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- ============================================================ 10 -->
+<section class="band wrap" id="todo">
+  <h2>10 待辦與文件差異</h2>
+  <div class="status warn"><b>從原始碼看到、需要決定或修正的地方：</b></div>
+  <ol>
+    <li><b>XFF 信任全開。</b><code>websecure.forwardedHeaders.trustedIPs=0.0.0.0/0</code> 是 WAF 回源 IP 未定前的權宜設定：任何人都能偽造 XFF，log 裡的來源 IP 不可信。確認 WAF IP 後改成只信任它（例如 <code>203.145.203.253/32</code>）。</li>
+    <li><b>compose 檔頭註解過時。</b>註解寫 loki-sys / prom-sys「待確認」、prom-net → <code>prom-nginx:80</code>；實際 site 檔是 loki-sys → <code>loki-nginx-sys:80</code>、prom-net → <code>prometheus:9090</code>、prom-sys → <code>prometheus_sys:9090</code>。</li>
+    <li><b>Prometheus 沒經 nginx。</b>prom-net / prom-sys 直接轉到 Prometheus 9090，Traefik 這段也沒有任何驗證 middleware；請確認 Prometheus 本身有 basic auth（<code>web.yml</code>），否則網域入口等於無驗證公開。traefik-site.sh 的範例仍寫 <code>prom-nginx-sys:80</code>，原本的設計看來是要經 nginx。</li>
+    <li><b>site 檔沒設 health。</b>五個 site 檔的 <code>health:</code> 都是空的，Traefik 不做主動健康檢查；後端掛掉時用戶端拿到 502。可在 add 時帶 <code>/ready</code>、<code>/-/ready</code>。</li>
+    <li><b>Dashboard 白名單</b>寫死兩個 IP（<code>dashboard.yml</code>），人員或出口 IP 變動時要手動改。</li>
+    <li><b>step-by-step.html 是空檔</b>（0 bytes）。</li>
+  </ol>
+</section>
+
+<footer class="band wrap">
+  依 2026-12-04 的 <code>docker-compose.yml</code>、<code>Dockerfile</code>、<code>config/traefik/dynamic/*</code> 與各腳本整理。設定變動後請同步更新本文件。
+</footer>
+</body>
+</html>
