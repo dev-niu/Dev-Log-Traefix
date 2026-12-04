@@ -1,0 +1,24 @@
+# 由 traefik-site.sh 產生。要改請重跑 ./traefik-site.sh add，手動修改會被覆蓋。
+# domain: prom-net.niu.edu.tw
+# backend: prom-nginx:80
+# health: /-/ready
+# tls: file
+# updated: 2026-12-04 10:50:04 by willis
+http:
+  routers:
+    prom-net-niu-edu-tw:
+      rule: "Host(`prom-net.niu.edu.tw`)"
+      entryPoints: [websecure]
+      service: prom-net-niu-edu-tw
+      tls: {}            # 用 tls.yml 的萬用憑證
+  services:
+    prom-net-niu-edu-tw:
+      loadBalancer:
+        passHostHeader: true     # 後端 nginx 收到原本的 Host（= nginx 版的 proxy_set_header Host $host）
+        servers:
+          - url: "http://prom-nginx:80"
+        # 主動健康檢查：非 2xx/3xx 會把後端標為不健康 → 此網域全部回 503
+        healthCheck:
+          path: /-/ready
+          interval: 15s
+          timeout: 5s

@@ -1,0 +1,17 @@
+# 由 traefik-site.sh 產生。預設憑證 = TWCA *.niu.edu.tw 萬用憑證。
+# 換憑證後執行 ./traefik-site.sh cert reload：會重寫這個檔（更新下面時間戳），
+# Traefik 偵測到變更就會重新讀取憑證內容，不需重啟、不中斷連線。
+# updated: 2026-12-04 11:01:28
+tls:
+  options:
+    default:
+      minVersion: VersionTLS12
+  stores:
+    default:
+      # SNI 對不上任何憑證（或沒帶 SNI）時用這張，而不是 Traefik 內建的自簽憑證
+      defaultCertificate:
+        certFile: /etc/traefik/certs/fullchain.pem
+        keyFile: /etc/traefik/certs/privkey.pem
+  certificates:
+    - certFile: /etc/traefik/certs/fullchain.pem
+      keyFile: /etc/traefik/certs/privkey.pem

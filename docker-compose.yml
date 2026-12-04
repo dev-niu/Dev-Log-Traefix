@@ -1,0 +1,112 @@
+# /opt/dev-log-traefix/docker-compose.yml
+#
+# 共用前置 proxy（Traefik 版）：主機 443 由這個容器獨佔，依 Host / SNI 分流到
+# siem-edge 網路上各服務自己的 nginx：
+#
+#   用戶端 ──TLS──→ WAF ──443──→ dev-log-traefik ─┬─ loki-net.niu.edu.tw           → loki-nginx:80
+#   (DNS → 203.145.203.92)                        ├─ loki-net-udp-sflow.niu.edu.tw → loki-nginx-net:80
+#                                                 ├─ loki-sys.niu.edu.tw           → （待確認）
+#                                                 ├─ prom-net.niu.edu.tw           → prom-nginx:80
+#                                                 └─ prom-sys.niu.edu.tw           → （待確認）
+#
+# 目錄結構：
+#   .
+#   ├── docker-compose.yml
+#   ├── .env                      ← port、ACME 設定（init 由 .env.example 複製）
+#   ├── traefik.sh                ← fzf 選單：啟動 / 停止 / 狀態 / log（日常用這個）
+#   ├── traefik-site.sh           ← fzf 選單：新增網域 / 測試 / 憑證
+#   ├── ssl-pull.sh               ← 向中央主機拉 TWCA 最新憑證並套用（cron 每日跑）
+#   ├── data/acme.json            ← Let's Encrypt 憑證（chmod 600）
+#   └── config/traefik
+#       ├── certs/                ← TWCA *.niu.edu.tw：fullchain.pem + privkey.pem
+#       └── dynamic/              ← Traefik file provider 監看此目錄，改了即時生效
+#           ├── tls.yml           ← 預設憑證（萬用憑證）與 TLS 版本
+#           └── site-<domain>.yml ← 一個網域一個檔，由 traefik-site.sh 產生
+#
+# 前置作業（全主機只需做一次；./traefik-site.sh init 會做）：
+#   docker network inspect siem-edge >/dev/null 2>&1 \
+#     || docker network create --subnet 172.30.0.0/24 siem-edge
+#
+# 不掛 docker.sock：路由只由 dynamic/ 的檔案決定，proxy 被打穿也拿不到主機 docker 權限。
+
+services:
+  traefik:
+    image: traefik:v3.8
+    container_name: dev-log-traefik      # traefik-site.sh 的 CONTAINER 要跟這裡一致
+    restart: always
+    # 靜態設定全部用 CLI 參數，才能吃 .env 的變數（Traefik 靜態設定只能三選一：檔案 / CLI / 環境變數）
+    command:
+      - --global.checkNewVersion=false
+      - --global.sendAnonymousUsage=false
+      # 後端是 nginx：X_Forwarded_For / X.Real.IP 這類「別名 header」會被當成同名 header 讀，
+      # 可用來偽造 Traefik 設定的轉送標頭 → 一律刪掉
+      - --global.aliasHeadersStrategy=delete
+      - --log.level=${LOG_LEVEL:-INFO}
+      # access log 預設 CLF 格式，含 router 名稱與實際送到的後端 URL
+      - --accesslog=true
+      - --accesslog.bufferingsize=100
+
+      # Dashboard / API / ping 都在內建的 traefik entrypoint（:8080），只對 127.0.0.1 發佈
+      - --api.dashboard=true
+      - --api.insecure=true
+      - --ping=true
+
+      # :80 一律轉 https（ACME HTTP-01 驗證會自動優先處理，不受影響）
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.http.tls=true
+      # v3 預設 readTimeout=60s，Loki / remote write 大批次 push 與長查詢會被切斷
+      - --entrypoints.websecure.transport.respondingTimeouts.readTimeout=300s
+      - --entrypoints.websecure.transport.respondingTimeouts.writeTimeout=300s
+      - --entrypoints.websecure.transport.respondingTimeouts.idleTimeout=600s
+      # 經過 WAF 時保留真實來源 IP：確認 WAF 回源 IP 後打開（不要填 0.0.0.0/0，等於任人偽造 XFF）
+      # - --entrypoints.websecure.forwardedHeaders.trustedIPs=<WAF_IP>/32
+
+      # 對後端的連線：keepalive 池與逾時（對應 nginx 版的 keepalive 64 / proxy_read_timeout 300s）
+      - --serversTransport.maxIdleConnsPerHost=64
+      - --serversTransport.forwardingTimeouts.dialTimeout=60s
+      - --serversTransport.forwardingTimeouts.responseHeaderTimeout=300s
+      - --serversTransport.forwardingTimeouts.idleConnTimeout=300s
+
+      - --providers.file.directory=/etc/traefik/dynamic
+      - --providers.file.watch=true
+
+      # Let's Encrypt：只有 site 檔寫了 certResolver: letsencrypt 的網域才會申請
+      - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL:-}
+      - --certificatesresolvers.letsencrypt.acme.storage=/data/acme.json
+      - --certificatesresolvers.letsencrypt.acme.caserver=${ACME_CA_SERVER:-https://acme-v02.api.letsencrypt.org/directory}
+      - --certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "127.0.0.1:${DASHBOARD_PORT:-8090}:8080"
+    volumes:
+      # 掛「整個目錄」，不要逐檔掛：逐檔掛載綁 inode，換檔後容器會一直讀到舊檔
+      - ./config/traefik/dynamic:/etc/traefik/dynamic:ro
+      - ./config/traefik/certs:/etc/traefik/certs:ro
+      - ./data:/data
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
+    networks:
+      - edge
+
+networks:
+  edge:
+    name: ${EDGE_NET:-siem-edge}
+    external: true

@@ -1,0 +1,4 @@
+.env
+data/acme.json
+config/traefik/certs/*.pem
+config/traefik/certs/*.pem.*
