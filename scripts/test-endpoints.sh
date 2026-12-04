@@ -5,7 +5,7 @@
 #   ./scripts/test-endpoints.sh                 # 只測連線與狀態碼（不需要帳密）
 #   ./scripts/test-endpoints.sh --auth          # 逐一詢問帳密（不顯示、不存檔），再驗證：
 #                                               #   ① 帶帳密是否 200  ② 兩個入口是不是同一個後端
-#   ./scripts/test-endpoints.sh --local         # 網域入口改連本機 127.0.0.1（在伺服器上測 Traefik，繞過前面的 WAF）
+#   ./scripts/test-endpoints.sh --local         # 只能在伺服器上用：網域入口改連本機的 Traefik（繞過前面的 WAF）
 #   ./scripts/test-endpoints.sh loki-net prom-net   # 只測指定的服務
 #
 # 在哪裡跑：
@@ -53,10 +53,20 @@ req() {   # req <cred 或空> <curl 參數…>  → 印出 http_code（000 = 連
   fi
 }
 
-# 判斷同一個後端：程序啟動時間（process_start_time_seconds）每個 Loki / Prometheus 都不同
+# 判斷同一個後端，依序嘗試（後端 nginx 不一定開放 /metrics）：
+#   1. /metrics 的 process_start_time_seconds   —— 每個程序都不同（強）
+#   2. Prometheus /api/v1/status/runtimeinfo 的 startTime —— 每個程序都不同（強）
+#   3. Loki /loki/api/v1/status/buildinfo 的版本與 revision —— 只能分辨不同版本（弱）
+# 印出「種類|值」
 fingerprint() {   # fingerprint <cred> <url> [curl 參數…]
-  local cred=$1 url=$2; shift 2
-  req "$cred" "$@" "$url/metrics" | awk '/^process_start_time_seconds /{printf "%.0f", $2; exit}'
+  local cred=$1 url=$2 v; shift 2
+  v=$(req "$cred" "$@" "$url/metrics" | awk '/^process_start_time_seconds /{printf "%.0f", $2; exit}')
+  [ -n "$v" ] && { echo "start|$v"; return; }
+  v=$(req "$cred" "$@" "$url/api/v1/status/runtimeinfo" | sed -n 's/.*"startTime":"\([^"]*\)".*/\1/p')
+  [ -n "$v" ] && { echo "start|$v"; return; }
+  v=$(req "$cred" "$@" "$url/loki/api/v1/status/buildinfo" \
+      | sed -n 's/.*"version":"\([^"]*\)".*"revision":"\([^"]*\)".*/\1 (\2)/p')
+  [ -n "$v" ] && { echo "version|$v"; return; }
 }
 
 show_code() {     # show_code <code> <是否帶帳密>
@@ -70,6 +80,12 @@ show_code() {     # show_code <code> <是否帶帳密>
     *) echo "${Y}$c${N}" ;;
   esac
 }
+
+if $LOCAL && ! docker inspect -f '{{.State.Running}}' dev-log-traefik 2>/dev/null | grep -q true; then
+  echo "${R}--local 要在伺服器上執行${N}（這台機器上沒有在跑的 dev-log-traefik，127.0.0.1:443 不是 Traefik）" >&2
+  echo "在你的電腦上請不要加 --local：./scripts/test-endpoints.sh --auth" >&2
+  exit 2
+fi
 
 auth_var() { echo "AUTH_$(echo "$1" | tr 'a-z-' 'A-Z_')"; }   # loki-net → AUTH_LOKI_NET
 
@@ -121,11 +137,15 @@ for line in "${SERVICES[@]}"; do
       fp_ip=$(fingerprint "$cred" "$ip_url")
       fp_dom=$(fingerprint "$cred" "$dom_url" -k "${dom_args[@]}")
       if [ -z "$fp_ip" ] || [ -z "$fp_dom" ]; then
-        echo "  同一後端？${Y}無法判斷${N}${D}（/metrics 讀不到：IP=${fp_ip:-無} 網域=${fp_dom:-無}）${N}"
+        echo "  同一後端？${Y}無法判斷${N}${D}（讀不到 /metrics、runtimeinfo、buildinfo：IP=${fp_ip:-無} 網域=${fp_dom:-無}）${N}"
       elif [ "$fp_ip" = "$fp_dom" ]; then
-        echo "  同一後端？${G}是${N}${D}（兩邊的程序啟動時間相同：$(date -r "$fp_ip" '+%F %T' 2>/dev/null || date -d "@$fp_ip" '+%F %T')）${N}"
+        if [ "${fp_ip%%|*}" = start ]; then
+          echo "  同一後端？${G}是${N}${D}（兩邊的程序啟動時間相同：${fp_ip#*|}）${N}"
+        else
+          echo "  同一後端？${G}大概是${N}${D}（版本相同：${fp_ip#*|}；只能排除「接到不同版本的 Loki」）${N}"
+        fi
       else
-        echo "  同一後端？${R}否 —— 網域接到別的服務了！${N}${D}（IP=$fp_ip 網域=$fp_dom）${N}"; FAILS=$((FAILS+1))
+        echo "  同一後端？${R}否 —— 網域接到別的服務了！${N}${D}（IP=${fp_ip#*|} 網域=${fp_dom#*|}）${N}"; FAILS=$((FAILS+1))
       fi
       unset cred p
     fi
