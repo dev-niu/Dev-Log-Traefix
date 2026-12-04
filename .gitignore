@@ -3,3 +3,6 @@
 data/
 config/traefik/certs/*.pem
 config/traefik/certs/*.pem.*
+# Dashboard 帳號密碼（bcrypt）
+config/traefik/auth/*.htpasswd
+config/traefik/dynamic/dashboard-auth.yml

@@ -7,6 +7,8 @@
 #   ./traefik.sh stop | restart | update | status | logs | errors | dashboard | shell | check
 #   ./traefik.sh cve [--scan] [版本]  # 有沒有官方安全公告；--scan 再用 Trivy 掃映像檔；給版本 = 升級前先查
 #   ./traefik.sh sites        # 網域 / 憑證管理 → 交給 traefik-site.sh
+#   ./traefik.sh user add <帳號> | passwd <帳號> | del <帳號> | list
+#                             # 對外 Dashboard（:18090）的帳號密碼，改完即時生效
 #
 # start 前會自動檢查（有問題會停下來告訴你）：
 #   docker 是否在跑、siem-edge 網路、.env、acme.json 權限、憑證、
@@ -24,7 +26,10 @@ EDGE_NET="${EDGE_NET:-siem-edge}"
 HTTP_PORT="${HTTP_PORT:-80}"
 HTTPS_PORT="${HTTPS_PORT:-443}"
 DASHBOARD_PORT="${DASHBOARD_PORT:-8090}"
+DASHBOARD_PUBLIC_PORT="${DASHBOARD_PUBLIC_PORT:-18090}"
 DASH_URL="http://127.0.0.1:$DASHBOARD_PORT/dashboard/"
+HTPASSWD_FILE=config/traefik/auth/dashboard.htpasswd
+DASH_AUTH_YML=config/traefik/dynamic/dashboard-auth.yml
 API="http://127.0.0.1:$DASHBOARD_PORT/api"
 CERT=config/traefik/certs/fullchain.pem
 
@@ -78,7 +83,10 @@ cmd_check() {
   local n; n=$(ls config/traefik/dynamic/site-*.yml 2>/dev/null | wc -l | tr -d ' ')
   [ "$n" -gt 0 ] && ok "網域設定 $n 個" || warn "還沒有任何網域（./traefik-site.sh add）"
 
-  for p in "$HTTP_PORT" "$HTTPS_PORT" "$DASHBOARD_PORT"; do
+  if [ -s "$HTPASSWD_FILE" ]; then ok "對外 Dashboard 帳號 $(grep -c . "$HTPASSWD_FILE") 個"
+  else warn "對外 Dashboard（:$DASHBOARD_PUBLIC_PORT）還沒有帳號，打不開（./traefik.sh user add <帳號>）"; fi
+
+  for p in "$HTTP_PORT" "$HTTPS_PORT" "$DASHBOARD_PORT" "$DASHBOARD_PUBLIC_PORT"; do
     who=$(port_holder "$p")
     if [ -z "$who" ]; then ok "port $p 可用"
     else
@@ -250,6 +258,73 @@ cmd_dashboard() {
   if command -v open >/dev/null 2>&1; then open "$DASH_URL"
   elif command -v xdg-open >/dev/null 2>&1 && [ -n "${DISPLAY:-}" ]; then xdg-open "$DASH_URL"
   else echo "遠端主機：在你自己電腦執行  ssh -L $DASHBOARD_PORT:127.0.0.1:$DASHBOARD_PORT <主機>  再開上面網址"; fi
+  echo "對外（要帳號密碼）：https://<主機 IP 或名稱>:$DASHBOARD_PUBLIC_PORT/dashboard/"
+}
+
+# ---------------------------------------------------------------------------
+# 對外 Dashboard 帳號：bcrypt 存在 $HTPASSWD_FILE，每次改完由它產生 $DASH_AUTH_YML
+# （帳號寫在設定裡，Traefik 才會因內容變更而即時重讀；沒有帳號就刪掉 → router 不生效）
+# ---------------------------------------------------------------------------
+dash_reload() {
+  local tmp line
+  if [ ! -s "$HTPASSWD_FILE" ]; then rm -f "$DASH_AUTH_YML"; return; fi
+  tmp=$(mktemp "$DASH_AUTH_YML.XXXXXX")
+  {
+    echo "# 由 ./traefik.sh user 產生，不要手改、不進 git。來源：$HTPASSWD_FILE"
+    echo "http:"
+    echo "  middlewares:"
+    echo "    dashboard-auth:"
+    echo "      basicAuth:"
+    echo "        realm: dev-log-traefik"
+    echo "        removeHeader: true"
+    echo "        users:"
+    while IFS= read -r line; do [ -n "$line" ] && echo "          - '$line'"; done < "$HTPASSWD_FILE"
+  } > "$tmp"
+  # 檔名不是 .yml/.yaml 結尾時 Traefik 不會讀到寫一半的暫存檔；換上去是原子的 rename
+  chmod 644 "$tmp"; mv "$tmp" "$DASH_AUTH_YML"
+}
+
+valid_user() { [[ ${1:-} =~ ^[A-Za-z0-9._-]{1,32}$ ]] || die "帳號只能用英數字與 . _ -（1~32 字）"; }
+
+set_password() {   # set_password <帳號>：互動輸入密碼兩次，寫入 / 覆蓋
+  local u=$1 p1 p2 hash tmp
+  command -v htpasswd >/dev/null 2>&1 || die "需要 htpasswd：sudo apt install apache2-utils"
+  read -r -s -p "密碼（至少 12 字）: " p1 </dev/tty; echo
+  read -r -s -p "再輸入一次: " p2 </dev/tty; echo
+  [ "$p1" = "$p2" ] || die "兩次密碼不一樣"
+  [ ${#p1} -ge 12 ] || die "密碼太短（至少 12 字）"
+  # -i：密碼從 stdin 讀，不會出現在 ps / shell history；-B -C 12：bcrypt cost 12
+  hash=$(printf '%s' "$p1" | htpasswd -niBC 12 "$u") || die "htpasswd 失敗"
+  mkdir -p "$(dirname "$HTPASSWD_FILE")"
+  tmp=$(mktemp "$HTPASSWD_FILE.XXXXXX")
+  { [ -f "$HTPASSWD_FILE" ] && grep -v "^$u:" "$HTPASSWD_FILE" || true; echo "$hash"; } | grep . > "$tmp"
+  chmod 600 "$tmp"; mv "$tmp" "$HTPASSWD_FILE"
+}
+
+cmd_user() {
+  local action=${1:-list} u=${2:-}
+  touch "$HTPASSWD_FILE" 2>/dev/null || true
+  case $action in
+    list|ls)
+      if [ -s "$HTPASSWD_FILE" ]; then cut -d: -f1 "$HTPASSWD_FILE"; else echo "（還沒有帳號）"; fi ;;
+    add)
+      valid_user "$u"
+      grep -q "^$u:" "$HTPASSWD_FILE" && die "$u 已存在（改密碼用 ./traefik.sh user passwd $u）"
+      set_password "$u"; dash_reload; ok "已新增 $u" ;;
+    passwd)
+      valid_user "$u"
+      grep -q "^$u:" "$HTPASSWD_FILE" || die "沒有 $u"
+      set_password "$u"; dash_reload; ok "已更新 $u 的密碼" ;;
+    del|rm)
+      valid_user "$u"
+      grep -q "^$u:" "$HTPASSWD_FILE" || die "沒有 $u"
+      local tmp; tmp=$(mktemp "$HTPASSWD_FILE.XXXXXX")
+      grep -v "^$u:" "$HTPASSWD_FILE" > "$tmp" || true
+      chmod 600 "$tmp"; mv "$tmp" "$HTPASSWD_FILE"
+      dash_reload; ok "已刪除 $u"
+      [ -s "$HTPASSWD_FILE" ] || warn "已經沒有帳號：對外 Dashboard 現在打不開" ;;
+    *) die "用法：./traefik.sh user add|passwd|del <帳號>  或  ./traefik.sh user list" ;;
+  esac
 }
 
 # ---------------------------------------------------------------------------
@@ -267,6 +342,7 @@ menu() {
         "access     只看存取 log（Ctrl-C 返回）" \
         "errors     最近 24 小時的錯誤 / 警告" \
         "dashboard  開啟 Dashboard" \
+        "user       對外 Dashboard 帳號（列出 / 新增 / 改密碼 / 刪除）" \
         "restart    重啟容器" \
         "update     重建映像（官方版 + Alpine 安全更新）並套用" \
         "cve        安全公告：目前版本受不受影響（--scan 另掃映像檔）" \
@@ -286,6 +362,7 @@ menu() {
       access)    ( trap 'exit 0' INT; cmd_logs access ) || true ;;
       errors)    ( cmd_logs errors ) || true ;;
       dashboard) ( cmd_dashboard ) || true ;;
+      user)      ( user_menu ) || true ;;
       restart)   ( cmd_restart ) || true ;;
       update)    ( cmd_update ) || true ;;
       cve)       ( cmd_cve --scan ) || true ;;
@@ -298,11 +375,21 @@ menu() {
   done
 }
 
+user_menu() {
+  local a u
+  a=$(printf '%s\n' list add passwd del | fzf --prompt="user> " --height=30% --reverse \
+        --preview="$BASE_DIR/traefik.sh user list") || return 0
+  [ "$a" = list ] && { cmd_user list; return; }
+  read -r -p "帳號: " u </dev/tty
+  cmd_user "$a" "$u"
+}
+
 preview() {   # fzf 預覽窗：依目前反白的項目顯示對應資訊
   case $1 in
     start|check)    cmd_check 2>&1 || true ;;
     status|restart|stop|dashboard) cmd_status 2>&1 || true ;;
     sites)          ./traefik-site.sh list 2>&1 ;;
+    user)           echo "對外 Dashboard  https://<主機>:$DASHBOARD_PUBLIC_PORT/dashboard/"; echo; cmd_user list 2>&1 ;;
     logs|access)    docker logs --tail 30 "$CONTAINER" 2>&1 || echo "（容器不存在）" ;;
     errors)         cmd_logs errors 2>&1 | tail -30; true ;;
     update)         docker image ls dev-log-traefik --format '{{.Repository}}:{{.Tag}}  建於 {{.CreatedSince}}  {{.Size}}' ;;
@@ -325,6 +412,7 @@ case ${1:-menu} in
   access)          cmd_logs access ;;
   errors)          cmd_logs errors ;;
   dashboard|dash)  cmd_dashboard ;;
+  user|users)      shift; cmd_user "$@" ;;
   shell|sh)        docker exec -it "$CONTAINER" sh ;;
   sites|site)      shift; exec "$BASE_DIR/traefik-site.sh" "$@" ;;
   -h|--help|help)  sed -n '2,/^# =====/p' "$0" | sed 's/^# \{0,1\}//' ;;

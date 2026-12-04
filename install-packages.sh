@@ -6,6 +6,7 @@
 #   ./install-packages.sh --check         # 只檢查，不安裝
 #
 # 一般工具（curl、openssl、dig、ss、column…）用 apt 裝，跟著系統的安全更新走。
+# apache2-utils 提供 htpasswd：./traefik.sh user 產生對外 Dashboard 帳號的 bcrypt 密碼用。
 # fzf 與 jq 改從官方 GitHub release 安裝固定版本到 /usr/local/bin，原因：
 #   fzf  腳本用到 accept-or-print-query，需要 ≥ 0.45（Ubuntu 22.04 套件庫只有 0.29）；
 #        ≤ 0.74.4 有 CVE-2026-121716 / CVE-2026-121717（2026-10，0.74.5 修正）
@@ -79,7 +80,7 @@ step 1/4 "系統套件（apt）"
 # column 在 Ubuntu 22.04+ / Debian 12+ 屬 bsdextrautils，較舊的系統在 bsdmainutils
 COLUMN_PKG=bsdextrautils
 apt-cache show bsdextrautils >/dev/null 2>&1 || COLUMN_PKG=bsdmainutils
-APT_PKGS=(ca-certificates curl openssl git dnsutils iproute2 coreutils tar "$COLUMN_PKG")
+APT_PKGS=(ca-certificates curl openssl git dnsutils iproute2 coreutils tar apache2-utils "$COLUMN_PKG")
 if $CHECK_ONLY; then
   for p in "${APT_PKGS[@]}"; do
     if dpkg -s "$p" >/dev/null 2>&1; then ok "$p"; else bad "$p 未安裝"; fi

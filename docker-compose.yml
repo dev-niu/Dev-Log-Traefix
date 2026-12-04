@@ -53,7 +53,8 @@ services:
       - --accesslog=true
       - --accesslog.bufferingsize=100
 
-      # Dashboard / API / ping 都在內建的 traefik entrypoint（:8080），只對 127.0.0.1 發佈
+      # Dashboard / API / ping 都在內建的 traefik entrypoint（:8080），只對 127.0.0.1 發佈（給腳本用、免密碼）
+      # 對外看 Dashboard 走下面的 dashboard entrypoint（:18090），要帳號密碼
       - --api.dashboard=true
       - --api.insecure=true
       - --ping=true
@@ -62,6 +63,10 @@ services:
       - --entrypoints.web.address=:80
       - --entrypoints.web.http.redirections.entrypoint.to=websecure
       - --entrypoints.web.http.redirections.entrypoint.scheme=https
+
+      # 對外 Dashboard（:18090，HTTPS + 帳號密碼），路由在 dynamic/dashboard.yml
+      - --entrypoints.dashboard.address=:18090
+      - --entrypoints.dashboard.http.tls=true
 
       - --entrypoints.websecure.address=:443
       - --entrypoints.websecure.http.tls=true
@@ -90,6 +95,7 @@ services:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"
       - "127.0.0.1:${DASHBOARD_PORT:-8090}:8080"
+      - "${DASHBOARD_PUBLIC_PORT:-18090}:18090"
     volumes:
       # 掛「整個目錄」，不要逐檔掛：逐檔掛載綁 inode，換檔後容器會一直讀到舊檔
       - ./config/traefik/dynamic:/etc/traefik/dynamic:ro

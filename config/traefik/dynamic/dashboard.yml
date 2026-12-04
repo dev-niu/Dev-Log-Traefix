@@ -1,0 +1,41 @@
+# 對外 Dashboard：https://<主機>:18090/dashboard/ ，要帳號密碼（basicAuth）
+#
+# 帳號管理用 ./traefik.sh user add|passwd|del|list：密碼以 bcrypt 存在
+# config/traefik/auth/dashboard.htpasswd，並產生 dashboard-auth.yml（定義 dashboard-auth，兩者都不進 git）。
+# 不用 basicAuth.usersFile：Traefik 只看設定內容，usersFile 路徑沒變就不會重讀帳號；
+# 帳號直接寫在產生的 yml 裡，改了內容就會即時重新載入，不需重啟。
+# 沒有任何帳號時 dashboard-auth.yml 不存在 → 這個 router 引用不到 middleware 而不生效（預設拒絕）。
+http:
+  routers:
+    dashboard-public:
+      entryPoints: [dashboard]
+      rule: PathPrefix(`/`)
+      service: api@internal
+      middlewares:
+        # - dashboard-allow       # 要限制來源 IP 時打開，並填好下面的 sourceRange
+        - dashboard-ratelimit
+        - dashboard-auth
+        - dashboard-root
+      tls: {}
+
+  middlewares:
+    # dashboard-auth 在 dashboard-auth.yml（由 ./traefik.sh user 產生）
+
+    # 每個來源 IP 平均 20 req/s、可衝到 100（Dashboard 開啟時會一次抓很多檔），擋暴力猜密碼
+    dashboard-ratelimit:
+      rateLimit:
+        average: 20
+        burst: 100
+
+    # 打 https://<主機>:18090/ 直接導到 /dashboard/
+    dashboard-root:
+      redirectRegex:
+        regex: ^https://([^/]+)/?$
+        replacement: https://${1}/dashboard/
+
+    # 只允許特定來源（例如學校網段、辦公室 IP）。打開後記得把上面 router 的 dashboard-allow 取消註解
+    dashboard-allow:
+      ipAllowList:
+        sourceRange:
+          - 127.0.0.1/32
+          # - 203.145.0.0/16
