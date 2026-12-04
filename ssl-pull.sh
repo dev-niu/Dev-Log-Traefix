@@ -17,7 +17,7 @@
 #   [6/6] 逐一以 SNI 連本機 443，確認每個網域回應的都是新序號；全部不符就自動還原
 #
 # 排程（每天 03:17 檢查並套用；用部署目錄的擁有者跑，不需要 root）：
-#   17 3 * * * /opt/dev-log-traefix/ssl-pull.sh --apply >/dev/null 2>&1
+#   17 3 * * * /opt/Dev-Log-Traefix/ssl-pull.sh --apply >/dev/null 2>&1
 #
 # 可用環境變數或 .env 覆寫：CENTRAL_HOST_SSH、CENTRAL_PULL_KEY、CERTS_DIR、LOG_DIR、
 #   KEEP_BACKUPS（保留幾份舊憑證，預設 10）、ORDER_JSON（改讀本機檔，離線 / 測試用）

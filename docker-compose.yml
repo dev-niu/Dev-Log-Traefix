@@ -1,4 +1,4 @@
-# /opt/dev-log-traefix/docker-compose.yml
+# /opt/Dev-Log-Traefix/docker-compose.yml
 #
 # 共用前置 proxy（Traefik 版）：主機 443 由這個容器獨佔，依 Host / SNI 分流到
 # siem-edge 網路上各服務自己的 nginx：

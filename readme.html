@@ -73,7 +73,7 @@ footer{font-size:14px;color:var(--mute);border-top:1px solid var(--rule)}
 <body>
 
 <header class="band wrap">
-  <span class="tab">使用說明書 · /opt/dev-log-traefix</span>
+  <span class="tab">使用說明書 · /opt/Dev-Log-Traefix</span>
   <h1>dev-log-traefik：一個 443、五個網域，三支腳本管完</h1>
   <p class="lede">這是 <code>dev-mon-nginx-proxy</code> 的 Traefik 版。五個網域 DNS 都指向 <code>203.145.203.92</code>，主機的 443 由 <code>dev-log-traefik</code> 容器獨佔，依網域分流到 <code>siem-edge</code> 網路上各服務自己的 nginx。改網域、換憑證都<b>不用重啟</b>：Traefik 監看設定目錄，檔案一變就生效。</p>
   <div class="status"><b>日常只需要記一個指令：<code>./traefik.sh</code>。</b>它會開 fzf 選單，啟動、停止、看狀態、看 log 都在裡面；選單裡的 <code>sites</code> 會帶你進網域與憑證管理（<code>traefik-site.sh</code>）。所有選項也都能直接帶參數執行，方便寫進 cron 或 SSH 一行指令。</div>
@@ -108,9 +108,9 @@ footer{font-size:14px;color:var(--mute);border-top:1px solid var(--rule)}
 <main>
 <section class="band wrap" id="start">
   <h2>五分鐘上手</h2>
-  <p>主機上要有 Docker（含 <code>docker compose</code>）、<code>fzf</code>、<code>jq</code>、<code>openssl</code>。沒有 fzf 腳本仍能用，會退回輸入編號的選單。</p>
-  <div class="code"><div class="h"><span>第一次在主機上啟動</span><button class="cp">複製</button></div><pre><code>sudo apt install -y fzf jq            # Ubuntu；macOS 用 brew install fzf jq
-cd /opt/dev-log-traefix
+  <p>主機上要有 Docker（含 <code>docker compose</code>）、<code>fzf</code>、<code>jq</code>、<code>openssl</code>。用 <code>sudo ./install-packages.sh</code> 一次裝齊（<code>--check</code> 只檢查）。fzf 與 jq 會從官方 GitHub 安裝固定版本並驗證 SHA-256：Ubuntu 套件庫的 fzf 太舊跑不動選單（24.04 也只有 0.44），jq 1.8.1 以前近一年有 20 則安全公告。</p>
+  <div class="code"><div class="h"><span>第一次在主機上啟動</span><button class="cp">複製</button></div><pre><code>sudo ./install-packages.sh            # fzf 0.75 / jq 1.8.2（驗 SHA-256）與其他工具
+cd /opt/Dev-Log-Traefix
 
 ./traefik-site.sh init                # 建 siem-edge 網路、.env、acme.json（只需一次）
 ./ssl-pull.sh --apply                 # 從中央主機拉 TWCA 憑證放進 certs/
@@ -152,13 +152,13 @@ EDGE_NET=siem-edge</code></pre></div>
   <div class="code"><div class="h"><span>從開發機同步（在 logging-agent 目錄執行）</span><button class="cp">複製</button></div><pre><code>rsync -av \
   --exclude '.env' --exclude 'data/' \
   --exclude 'config/traefik/certs/*.pem*' \
-  dev-log-traefix/ &lt;帳號&gt;@203.145.203.92:/opt/dev-log-traefix/</code></pre></div>
+  dev-log-traefix/ &lt;帳號&gt;@203.145.203.92:/opt/Dev-Log-Traefix/</code></pre></div>
   <ol class="steps">
     <li>開發機上的 <code>certs/</code> 是自簽測試憑證，<b>不要</b>同步上去；主機上的正式憑證由 <code>ssl-pull.sh</code> 取得。</li>
     <li>執行腳本的帳號要能跑 <code>docker</code>（在 <code>docker</code> 群組），也要有 <code>~/.ssh/twca_pull</code> 金鑰並能 SSH 到 <code>devai@120.101.0.63</code>。</li>
     <li>設定每日自動更新憑證（用同一個帳號的 crontab）：</li>
   </ol>
-  <div class="code"><div class="h"><span>crontab -e</span><button class="cp">複製</button></div><pre><code>17 3 * * * /opt/dev-log-traefix/ssl-pull.sh --apply &gt;/dev/null 2&gt;&amp;1</code></pre></div>
+  <div class="code"><div class="h"><span>crontab -e</span><button class="cp">複製</button></div><pre><code>17 3 * * * /opt/Dev-Log-Traefix/ssl-pull.sh --apply &gt;/dev/null 2&gt;&amp;1</code></pre></div>
   <p>執行紀錄在 <code>~/twca-cert-logs/cert-pull_&lt;時間&gt;.log</code>，一次一個檔。</p>
 </section>
 
@@ -168,21 +168,21 @@ EDGE_NET=siem-edge</code></pre></div>
   <div class="two">
     <div>
       <h3>1. 並存驗證（不影響線上）</h3>
-      <div class="code"><div class="h"><span>Traefik 改用 8443 / 8081</span><button class="cp">複製</button></div><pre><code>cd /opt/dev-log-traefix
+      <div class="code"><div class="h"><span>Traefik 改用 8443 / 8081</span><button class="cp">複製</button></div><pre><code>cd /opt/Dev-Log-Traefix
 sed -i 's/^HTTPS_PORT=.*/HTTPS_PORT=8443/; s/^HTTP_PORT=.*/HTTP_PORT=8081/' .env
 ./traefik.sh start
 ./traefik-site.sh test        # 自動改測 8443</code></pre></div>
     </div>
     <div>
       <h3>2. 正式切換（中斷數秒）</h3>
-      <div class="code"><div class="h"><span>停 nginx 版 → Traefik 接手 443</span><button class="cp">複製</button></div><pre><code>cd /opt/dev-log-traefix
+      <div class="code"><div class="h"><span>停 nginx 版 → Traefik 接手 443</span><button class="cp">複製</button></div><pre><code>cd /opt/Dev-Log-Traefix
 sed -i 's/^HTTPS_PORT=.*/HTTPS_PORT=443/; s/^HTTP_PORT=.*/HTTP_PORT=80/' .env
 ./traefik.sh stop -y
 ( cd /opt/dev-mon-nginx-proxy &amp;&amp; docker compose down )
 ./traefik.sh start &amp;&amp; ./traefik-site.sh test</code></pre></div>
     </div>
   </div>
-  <div class="code"><div class="h"><span>退回 nginx 版</span><button class="cp">複製</button></div><pre><code>/opt/dev-log-traefix/traefik.sh stop -y
+  <div class="code"><div class="h"><span>退回 nginx 版</span><button class="cp">複製</button></div><pre><code>/opt/Dev-Log-Traefix/traefik.sh stop -y
 ( cd /opt/dev-mon-nginx-proxy &amp;&amp; docker compose up -d )</code></pre></div>
   <p>切換後記得把 nginx 版的 cron（若有排 <code>dev-mon-nginx-proxy/ssl-pull.sh</code>）停掉，換成本專案的那一行。</p>
 </section>
