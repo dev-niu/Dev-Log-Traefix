@@ -1,4 +1,4 @@
-# 對外 Dashboard：https://<主機>:18090/dashboard/ ，要帳號密碼（basicAuth）
+# 對外 Dashboard：https://<主機>:18090/dashboard/ ，限來源 IP + 帳號密碼（basicAuth）
 #
 # 帳號管理用 ./traefik.sh user add|passwd|del|list：密碼以 bcrypt 存在
 # config/traefik/auth/dashboard.htpasswd，並產生 dashboard-auth.yml（定義 dashboard-auth，兩者都不進 git）。
@@ -12,7 +12,7 @@ http:
       rule: PathPrefix(`/`)
       service: api@internal
       middlewares:
-        # - dashboard-allow       # 要限制來源 IP 時打開，並填好下面的 sourceRange
+        - dashboard-allow         # 先擋來源 IP，不在名單內直接 403，連密碼框都看不到
         - dashboard-ratelimit
         - dashboard-auth
         - dashboard-root
@@ -33,9 +33,10 @@ http:
         regex: ^https://([^/]+)/?$
         replacement: https://${1}/dashboard/
 
-    # 只允許特定來源（例如學校網段、辦公室 IP）。打開後記得把上面 router 的 dashboard-allow 取消註解
+    # 只允許這些來源 IP 連 :18090。看的是 TCP 連線的來源位址（不採信 X-Forwarded-For，無法偽造）；
+    # 新增 / 移除 IP 直接改這裡，存檔即時生效
     dashboard-allow:
       ipAllowList:
         sourceRange:
-          - 127.0.0.1/32
-          # - 203.145.0.0/16
+          - 120.101.5.82/32
+          - 122.116.47.38/32
