@@ -16,4 +16,4 @@ http:
       loadBalancer:
         passHostHeader: true     # 後端 nginx 收到原本的 Host（= nginx 版的 proxy_set_header Host $host）
         servers:
-          - url: "http://prometheus:9090"
+          - url: "http://prometheus_net:9090"
